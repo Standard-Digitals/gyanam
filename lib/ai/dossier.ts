@@ -44,11 +44,17 @@ function describeRecency(iso: string | undefined): string | null {
 
 export async function buildStudentDossier(user: DossierUser): Promise<string> {
   try {
-    const [enrollment, progress, subjects, unreviewedMistakes] = await Promise.all([
+    const [enrollment, progress, subjects, unreviewedMistakes, doubts] = await Promise.all([
       prisma.enrollment.findFirst({ where: { userId: user.id, status: 'ACTIVE' }, orderBy: { enrolledAt: 'desc' }, select: { courseId: true } }),
       getBasicProgress(user.id, user.targetExam),
       getSubjectStrength(user.id, user.targetExam),
       prisma.questionMistake.count({ where: { userId: user.id, reviewedAt: null } }),
+      prisma.supportTicket.findMany({
+        where: { userId: user.id, category: { startsWith: 'Doubt' } },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+        select: { ticketNumber: true, subject: true, facultyReply: true, repliedAt: true },
+      }),
     ]);
     const course = enrollment ? await prisma.course.findUnique({ where: { id: enrollment.courseId }, select: { title: true } }) : null;
 
@@ -97,6 +103,18 @@ export async function buildStudentDossier(user: DossierUser): Promise<string> {
 
     if (unreviewedMistakes > 0) {
       lines.push(`${unreviewedMistakes} wrong or skipped question${unreviewedMistakes === 1 ? '' : 's'} not yet reviewed in the My Mistakes tab`);
+    }
+
+    // Doubts handed to a human faculty member — so "what happened to my doubt?" gets a true answer.
+    const waiting = doubts.filter((d) => !d.facultyReply);
+    if (waiting.length > 0) {
+      lines.push(
+        `${waiting.length} doubt${waiting.length === 1 ? '' : 's'} sent to faculty and still waiting for a reply (${waiting.map((d) => d.ticketNumber).join(', ')}) — do not answer those yourself, just say faculty will reply in this chat`
+      );
+    }
+    const answered = doubts.filter((d) => d.facultyReply && d.repliedAt && Date.now() - d.repliedAt.getTime() < 14 * DAY);
+    if (answered.length > 0) {
+      lines.push(`Faculty has recently replied to ${answered.map((d) => d.ticketNumber).join(', ')} — that reply is already shown in this chat`);
     }
 
     return `WHAT YOU KNOW ABOUT THIS STUDENT (from the app — treat as facts, and never invent anything beyond this):\n${lines.map((l) => `- ${l}`).join('\n')}`;

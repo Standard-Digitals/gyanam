@@ -339,6 +339,7 @@ model AiMentorMessage {
   role        String // 'user' | 'assistant'
   content     String
   suggestions String[] @default([]) // quick-reply chip labels for this message — context-specific, set by the branch that produced it
+  kind        String   @default("chat") // 'chat' (the mentor or the student) | 'faculty' (a human faculty reply to a doubt ticket, shown as its own card in the chat)
   createdAt   DateTime @default(now())
 
   @@index([userId])
@@ -422,9 +423,15 @@ model SupportTicket {
   urgency         String
   description     String
   status          String   @default("OPEN")
+  userId          String? // set for doubts raised from the AI Mentor chat — lets a faculty reply be delivered back into that student's chat (null for tickets from the public support form)
+  subject         String? // subject of the doubt, when the mentor knew it
+  facultyReply    String?
+  repliedAt       DateTime?
+  addToKnowledge  Boolean  @default(false) // faculty marked this Q&A as approved for the mentor's knowledge base
   createdAt       DateTime @default(now())
 
   @@index([phone])
+  @@index([userId])
   @@index([createdAt])
 }
 

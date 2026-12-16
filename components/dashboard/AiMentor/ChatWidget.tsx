@@ -14,7 +14,18 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   suggestions?: string[];
+  /** 'faculty' = a human faculty reply to one of the student's doubts, drawn as its own card. */
+  kind?: 'chat' | 'faculty';
   createdAt: string;
+}
+
+const FACULTY_POLL_MS = 30000;
+
+/** A faculty message's first line carries its ticket number as "[GY-TK-123456]" — peeled off here
+ * so the card can show it as a label and the body as plain text. */
+function splitFacultyMessage(content: string): { ticket: string | null; body: string } {
+  const match = content.match(/^\[(GY-TK-\d+)\]\n([\s\S]*)$/);
+  return match ? { ticket: match[1], body: match[2] } : { ticket: null, body: content };
 }
 
 const TABS = [
@@ -59,6 +70,30 @@ export function ChatWidget() {
         setLoaded(true);
       })
       .catch(() => setLoaded(true));
+  }, [open, loaded]);
+
+  // A faculty reply to a doubt can arrive while the chat is open (the faculty answers from the
+  // admin panel, on their own time), so check quietly now and then and slot in any faculty message
+  // not seen yet. Only faculty messages are merged — everything else on screen is already live.
+  useEffect(() => {
+    if (!open || !loaded) return;
+    const timer = setInterval(() => {
+      fetch('/api/dashboard/ai-mentor/messages')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          const incoming: ChatMessage[] = (data?.messages ?? []).filter((m: ChatMessage) => m.kind === 'faculty');
+          if (incoming.length === 0) return;
+          setMessages((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            const fresh = incoming.filter((m) => !seen.has(m.id));
+            return fresh.length > 0 ? [...prev, ...fresh] : prev;
+          });
+        })
+        .catch(() => {
+          // Quiet by design — the next tick tries again.
+        });
+    }, FACULTY_POLL_MS);
+    return () => clearInterval(timer);
   }, [open, loaded]);
 
   // Shows each reply chunk one at a time with a short "typing" pause in between, instead of
@@ -233,17 +268,32 @@ export function ChatWidget() {
                       </p>
                     </div>
                   )}
-                  {messages.map((m) => (
-                    <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                      <div
-                        className={`max-w-[80%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line ${
-                          m.role === 'user' ? 'bg-[#C12223] text-white rounded-br-sm' : 'bg-white border border-[#F3DCDD] text-[#1F1A1C] rounded-bl-sm'
-                        }`}
-                      >
-                        {m.content}
+                  {messages.map((m) => {
+                    if (m.kind === 'faculty') {
+                      const { ticket, body } = splitFacultyMessage(m.content);
+                      return (
+                        <div key={m.id} className="flex justify-start">
+                          <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-[#BFE3D0] bg-[#F1FAF5] px-3.5 py-2.5 text-xs leading-relaxed text-[#1F1A1C]">
+                            <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-[#127A52]">
+                              Reply from your faculty{ticket ? ` · ${ticket}` : ''}
+                            </p>
+                            <p className="whitespace-pre-line">{body}</p>
+                          </div>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                        <div
+                          className={`max-w-[80%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line ${
+                            m.role === 'user' ? 'bg-[#C12223] text-white rounded-br-sm' : 'bg-white border border-[#F3DCDD] text-[#1F1A1C] rounded-bl-sm'
+                          }`}
+                        >
+                          {m.content}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   {sending && (
                     <div className="flex justify-start">
                       <div className="bg-white border border-[#F3DCDD] px-3.5 py-2.5 rounded-2xl rounded-bl-sm text-xs text-[#888888]">Typing...</div>

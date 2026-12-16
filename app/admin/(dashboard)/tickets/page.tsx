@@ -7,7 +7,13 @@ export default async function AdminTicketsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Support Tickets" subtitle={`${tickets.length} total`} />
+      <PageHeader
+        title="Support Tickets"
+        subtitle={(() => {
+          const awaiting = tickets.filter((t) => t.category.startsWith('Doubt') && !t.facultyReply).length;
+          return `${tickets.length} total${awaiting > 0 ? ` · ${awaiting} student doubt${awaiting === 1 ? '' : 's'} awaiting a reply` : ''}`;
+        })()}
+      />
       <TicketsTable
         tickets={tickets.map((t) => ({
           id: t.id,
@@ -18,6 +24,11 @@ export default async function AdminTicketsPage() {
           urgency: t.urgency,
           description: t.description,
           status: t.status,
+          userId: t.userId,
+          subject: t.subject,
+          facultyReply: t.facultyReply,
+          repliedAt: t.repliedAt ? t.repliedAt.toISOString() : null,
+          addToKnowledge: t.addToKnowledge,
           createdAt: t.createdAt.toISOString(),
         }))}
       />

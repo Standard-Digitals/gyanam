@@ -216,6 +216,8 @@ export interface MentorChatMessage {
   role: 'user' | 'assistant';
   content: string;
   suggestions: string[];
+  /** 'faculty' = a human faculty reply to a doubt ticket, shown as its own card. */
+  kind: 'chat' | 'faculty';
   createdAt: string;
 }
 
@@ -232,6 +234,7 @@ export async function getChatMessages(userId: string, after: Date | null, limit 
     role: r.role as 'user' | 'assistant',
     content: r.content,
     suggestions: r.suggestions,
+    kind: r.kind === 'faculty' ? 'faculty' : 'chat',
     createdAt: r.createdAt.toISOString(),
   }));
 }
@@ -1236,7 +1239,9 @@ async function buildAiPracticeQuiz(userId: string, targetExam: string | null, fo
   return quiz;
 }
 
-async function createDoubtTicket(name: string, phone: string, email: string | null, text: string): Promise<string> {
+/** `userId` links the ticket to the student's account so a faculty reply can be delivered back into
+ * their chat (see /api/admin/tickets/[id]/reply); `subject`, when known, helps route it. */
+async function createDoubtTicket(name: string, phone: string, email: string | null, text: string, userId?: string, subject?: string): Promise<string> {
   const ticketNumber = 'GY-TK-' + Math.floor(100000 + Math.random() * 900000);
   await prisma.supportTicket.create({
     data: {
@@ -1247,10 +1252,16 @@ async function createDoubtTicket(name: string, phone: string, email: string | nu
       category: 'Doubt (AI Mentor)',
       urgency: 'Normal',
       description: text,
+      userId: userId || undefined,
+      subject: subject || undefined,
     },
   });
   return ticketNumber;
 }
+
+/** How soon the student is told a faculty member will reply. A placeholder until the CEO confirms
+ * the real turnaround — change it here and the mentor's wording follows. */
+const FACULTY_REPLY_SLA = 'within about 24 hours';
 
 const COUNSELLOR_LEAD_DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -1437,8 +1448,15 @@ function buildMentorTools(user: { id: string; name: string | null; phone: string
       const question = String(args.question ?? '').trim().slice(0, 1000);
       const subject = String(args.subject ?? '').trim().slice(0, 60);
       if (!question) return { text: 'No question was provided, so nothing was sent.' };
-      const ticket = await createDoubtTicket(name, user.phone, user.email, subject ? `[${subject}] ${question}` : question);
-      return { text: `Sent to faculty as ticket ${ticket}. Tell the student a faculty member will reply, and mention the ticket number.` };
+      // Give the faculty member the context a teacher would ask for, so they don't have to start
+      // by asking the student their exam.
+      const description = `${subject ? `[${subject}] ` : ''}${question}${user.targetExam ? `\n\n(Student is preparing for: ${user.targetExam})` : ''}`;
+      const ticket = await createDoubtTicket(name, user.phone, user.email, description, user.id, subject || undefined);
+      return {
+        text:
+          `Sent to faculty as ticket ${ticket}. Tell the student a faculty member will reply ${FACULTY_REPLY_SLA}, mention the ticket number, ` +
+          'and say the reply will appear right here in this chat. Do not promise an exact time.',
+      };
     },
 
     start_guided_flow: async (args) => {
@@ -1983,7 +2001,7 @@ export async function sendChatMessage(
         // to state specific facts (see draftDoubtReply's prompt), so it can't substitute for the
         // ticket, only soften the wait.
         const [ticketNumber, drafted] = await Promise.all([
-          createDoubtTicket(name, user.phone, user.email, trimmed),
+          createDoubtTicket(name, user.phone, user.email, trimmed, user.id),
           draftDoubtReply(trimmed, await getStudentCtx(), recentForAi),
         ]);
         reply = drafted
@@ -2015,7 +2033,7 @@ export async function sendChatMessage(
 
       if (classification.hasDoubt) {
         const [ticketNumber, drafted] = await Promise.all([
-          createDoubtTicket(name, user.phone, user.email, trimmed),
+          createDoubtTicket(name, user.phone, user.email, trimmed, user.id),
           draftDoubtReply(trimmed, await getStudentCtx(), recentForAi),
         ]);
         if (drafted) replyParts.push(drafted);
