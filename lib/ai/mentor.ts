@@ -207,7 +207,9 @@ async function suggestChips(studentMessage: string, reply: string): Promise<stri
           'ONLY suggest things the mentor can really do: see their progress or weak subjects, take a practice test ' +
           '(optionally on a named subject), see or build their study plan, review their mistakes, get a study tip, ' +
           'learn about courses or faculty, talk to a counsellor or faculty member. Do not invent features such as test ' +
-          'schedules, reminders or calendars. They should follow naturally from what the mentor just said — answer a ' +
+          'schedules, reminders or calendars. The mentor can show only ONE open test at a time, so never suggest asking for ' +
+          '"more tests" or "a list of tests". Never suggest something the student has just asked for — they are tapping a ' +
+          'button to go FORWARD, not to repeat their last message. They should follow naturally from what the mentor just said — answer a ' +
           'question it asked, or move to the next step.\n' +
           'Reply with ONLY a JSON array of strings.',
       },
@@ -217,10 +219,23 @@ async function suggestChips(studentMessage: string, reply: string): Promise<stri
   if (!out) return [];
   try {
     const parsed = JSON.parse(out.replace(/```json|```/g, '').trim());
-    return Array.isArray(parsed) ? cleanChips(parsed) : [];
+    if (!Array.isArray(parsed)) return [];
+    // A chip that just restates what the student typed isn't a next step — drop it.
+    return cleanChips(parsed).filter((chip) => !sameWords(chip, studentMessage));
   } catch {
     return [];
   }
+}
+
+/** Short-text overlap (Jaccard on words) — a chip is "the same as" the student's message if at
+ * least 60% of their words coincide. Unlike isRepeat this works on very short strings. */
+function sameWords(a: string, b: string): boolean {
+  const x = tokens(a);
+  const y = tokens(b);
+  if (x.size === 0 || y.size === 0) return false;
+  let shared = 0;
+  for (const t of x) if (y.has(t)) shared++;
+  return shared / (x.size + y.size - shared) >= 0.6;
 }
 
 function toBubbles(body: string): string[] {
