@@ -1299,7 +1299,13 @@ function buildMentorTools(user: { id: string; name: string | null; phone: string
         prisma.questionMistake.groupBy({ by: ['subject'], where: { userId: user.id }, _count: { _all: true } }),
       ]);
       if (subjects.length === 0 && mistakeGroups.length === 0) {
-        return { text: 'No test data yet — the student has not attempted a quiz or mock test, so there is nothing measured about their weak areas. A short practice test would be the way to find out.' };
+        return {
+          text:
+            'No test data yet — the student has not attempted a quiz or mock test, so nothing about their weak areas is measured. ' +
+            'Do NOT stop at asking them to take a test. First give ONE concrete step they can start today for the subject they ' +
+            'mentioned (a specific 15-minute routine, a type of question to practise, how to review mistakes), and only after that ' +
+            'suggest a short practice test so you can see where they really stand.',
+        };
       }
       const sorted = [...subjects].sort((a, b) => a.avgAccuracy - b.avgAccuracy);
       const lines: string[] = [];
