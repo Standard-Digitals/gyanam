@@ -12,12 +12,13 @@ export type ReplyLanguage = 'ENGLISH' | 'HINGLISH' | 'HINDI';
 const HINGLISH_WORDS = new Set([
   'hai', 'hain', 'ho', 'hoon', 'hun', 'tha', 'thi', 'hoga', 'hogi', 'raha', 'rahi', 'rahe',
   'kya', 'kyun', 'kyu', 'kaise', 'kaisa', 'kaisi', 'kaun', 'kab', 'kahan', 'kitna', 'kitne', 'kitni', 'kuch', 'koi',
-  'mera', 'meri', 'mere', 'mujhe', 'main', 'mein', 'hum', 'humein', 'aap', 'aapka', 'aapki', 'aapke', 'tum', 'tumhara', 'tera',
-  'ka', 'ki', 'ke', 'ko', 'se', 'par', 'pe', 'ne',
-  'nahi', 'nahin', 'haan', 'ji', 'bhi', 'aur', 'ya', 'lekin', 'toh', 'na', 'jab', 'tab', 'agar',
-  'ab', 'abhi', 'aaj', 'kal', 'roz', 'din',
-  'karna', 'karun', 'karu', 'karo', 'karein', 'kar', 'krna', 'karte', 'karta', 'karti', 'kiya', 'kiye',
+  'mera', 'meri', 'mere', 'mujhe', 'mein', 'humein', 'aap', 'aapka', 'aapki', 'aapke', 'tum', 'tumhara', 'tera',
+  'ka', 'ki', 'ke', 'ko', 'se', 'pe', 'ne',
+  'nahi', 'nahin', 'haan', 'ji', 'bhi', 'aur', 'lekin', 'toh', 'jab', 'agar',
+  'abhi', 'aaj', 'kal', 'roz',
+  'karna', 'karun', 'karu', 'karo', 'karein', 'krna', 'karte', 'karta', 'karti', 'kiya', 'kiye',
   'chahiye', 'chahta', 'chahti', 'chahte', 'batao', 'bata', 'batana', 'dikhao', 'dikha', 'samajh', 'padhna', 'padh', 'padhai', 'sawal', 'jawab',
+  'chalo', 'dekhte', 'dete', 'lete', 'aapko', 'aapse', 'aapne', 'apne', 'iska', 'uska', 'yeh', 'woh',
   'bhai', 'yaar', 'thoda', 'bahut', 'accha', 'acha', 'theek', 'zyada', 'jyada', 'wala', 'wali', 'wale', 'liye', 'saath', 'sakta', 'sakte', 'sakti',
 ]);
 
@@ -38,6 +39,23 @@ export function detectLanguage(text: string): ReplyLanguage | null {
   if (hits >= 1 && hits / words.length >= 0.2) return 'HINGLISH';
   if (words.length >= 3) return 'ENGLISH';
   return null;
+}
+
+/** True when a reply that should be in `language` has slipped into another one — any Hinglish word
+ * in an English reply, Devanagari in a Hinglish one, or a "Hindi" reply that isn't in Devanagari.
+ * Used to ask the model to rewrite it once. With no language decided, nothing counts as a slip. */
+export function leaksOtherLanguage(language: ReplyLanguage | null, reply: string): boolean {
+  if (!language) return false;
+  const words = reply.toLowerCase().match(/[a-z']+/g) ?? [];
+  const hinglishHits = words.filter((w) => HINGLISH_WORDS.has(w)).length;
+  switch (language) {
+    case 'ENGLISH':
+      return hinglishHits > 0 || isDevanagari(reply);
+    case 'HINGLISH':
+      return isDevanagari(reply);
+    case 'HINDI':
+      return !isDevanagari(reply);
+  }
 }
 
 /** The language for the reply to `text`: its own language if clear, else the most recent earlier

@@ -1,7 +1,7 @@
 import { createChatCompletion, createChatMessage, type ApiMessage, type ToolDefinition } from '@/lib/ai/openai';
 import { MENTOR_PERSONA } from '@/lib/ai/persona';
 import { getMentorModel } from '@/lib/ai/config';
-import { languageInstruction, languageLabel, resolveReplyLanguage, type ReplyLanguage } from '@/lib/ai/language';
+import { languageInstruction, languageLabel, leaksOtherLanguage, resolveReplyLanguage, type ReplyLanguage } from '@/lib/ai/language';
 import { PRICE_LIKE_PATTERN, type ChatTurn } from '@/lib/data/chatIntent';
 
 /**
@@ -337,18 +337,24 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
   // and let the rule-based path answer, same safeguard the doubt/small-talk drafts have.
   if (!suppliedPrice && PRICE_LIKE_PATTERN.test(body)) return null;
 
-  // Same-thing-again guard: one retry, told exactly what to avoid, no tools needed.
+  // Rewrite guard: one retry, told exactly what was wrong, no tools needed. Fires when the draft
+  // repeats an earlier reply, or when it slipped out of the student's language (a stray "Chalo,"
+  // in an English reply) — the prompt asks for the right language, this enforces it.
+  const problems: string[] = [];
   if (isRepeat(body, previousReplies)) {
+    problems.push(
+      'That draft says nearly the same thing you already said earlier in this conversation. Rewrite it so it moves the conversation forward — new angle, a more specific question, or the next step — without repeating earlier wording.'
+    );
+  }
+  if (leaksOtherLanguage(language, body)) {
+    problems.push(`That draft is not fully in the required language. ${languageInstruction(language)} Rewrite it so every word follows that.`);
+  }
+  if (problems.length > 0) {
     const retry = await createChatMessage({
       messages: [
         ...messages,
         { role: 'assistant', content: final },
-        {
-          role: 'user',
-          content:
-            '[system note, not from the student] That draft says nearly the same thing you already said earlier in this conversation. ' +
-            'Rewrite it so it moves the conversation forward — new angle, a more specific question, or the next step — without repeating earlier wording.',
-        },
+        { role: 'user', content: `[system note, not from the student] ${problems.join(' ')}` },
       ],
       maxTokens: replyTokens,
       temperature: 0.9,
