@@ -1,0 +1,280 @@
+import { createChatMessage, type ApiMessage, type ToolDefinition } from '@/lib/ai/openai';
+import { MENTOR_PERSONA } from '@/lib/ai/persona';
+import { PRICE_LIKE_PATTERN, type ChatTurn } from '@/lib/data/chatIntent';
+
+/**
+ * The AI-first mentor turn (MENTOR_V2). Instead of keyword rules deciding the reply, the model reads
+ * the student's message with their dossier and the recent conversation, and either answers directly
+ * or calls a tool to fetch real data (progress, weak subjects, an open test, course info...). Every
+ * fact in a reply comes from the dossier or a tool result — the tools themselves are the app's
+ * existing deterministic functions, supplied by the caller (aiMentor.ts), which keeps this file free
+ * of data-layer imports.
+ *
+ * Returns null whenever it can't produce a safe reply (OpenAI unavailable, empty answer, a
+ * price-shaped number the course tool never supplied...) so the caller falls back to the existing
+ * rule-based dispatcher instead of showing nothing.
+ */
+
+/** Multi-step conversations the rule-based dispatcher already handles well (collecting an intake
+ * profile one question at a time, the enroll/counsellor hand-off, the saved plan view). The model
+ * can't answer these itself — it starts one, and the caller routes into the existing flow. */
+export type HandoffFlow = 'STUDY_PLAN_SETUP' | 'SAVED_PLAN' | 'COURSE_GUIDANCE' | 'ENROLL' | 'COUNSELLOR';
+
+export type ToolName =
+  | 'get_progress_summary'
+  | 'get_weak_areas'
+  | 'get_open_test'
+  | 'get_course_info'
+  | 'get_faculty'
+  | 'get_new_batch'
+  | 'get_centers'
+  | 'escalate_to_faculty'
+  | 'start_guided_flow';
+
+export interface ToolResult {
+  text: string;
+  handoff?: HandoffFlow;
+  /** Set only by the course tool — the one source a price is allowed to come from. */
+  suppliedPrice?: boolean;
+}
+
+export type MentorTools = Record<ToolName, (args: Record<string, unknown>) => Promise<ToolResult>>;
+
+export type MentorTurnResult =
+  | { kind: 'reply'; messages: string[]; suggestions: string[] }
+  | { kind: 'handoff'; flow: HandoffFlow };
+
+const noParams = { type: 'object', properties: {}, additionalProperties: false };
+
+const TOOL_DEFINITIONS: ToolDefinition[] = [
+  {
+    type: 'function',
+    function: {
+      name: 'get_progress_summary',
+      description: "The student's real test performance: attempts, accuracy, trend, and how they compare with their batch. Call this before saying anything about how they are doing.",
+      parameters: noParams,
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_weak_areas',
+      description: "The student's weakest and strongest subjects by measured accuracy, and which subjects their wrong answers are concentrated in. Call this when they ask what to improve, where they lose marks, or about a weak subject.",
+      parameters: noParams,
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_open_test',
+      description: 'Finds a practice quiz or mock test the student has not attempted yet and says where to take it. Call this when they ask for a test, quiz or practice.',
+      parameters: noParams,
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_course_info',
+      description: "The Gyanam course that fits the student's exam, with its real price. The ONLY source you may quote a price from. Call this when they ask about courses, fees or what to buy.",
+      parameters: noParams,
+    },
+  },
+  {
+    type: 'function',
+    function: { name: 'get_faculty', description: 'Who the faculty are, with subject and rating.', parameters: noParams },
+  },
+  {
+    type: 'function',
+    function: { name: 'get_new_batch', description: 'The newest batch and when it starts.', parameters: noParams },
+  },
+  {
+    type: 'function',
+    function: { name: 'get_centers', description: 'Where the Gyanam centers are.', parameters: noParams },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'escalate_to_faculty',
+      description:
+        'Sends a subject doubt to a human faculty member, who will reply later. Use ONLY when the student clearly needs a teacher: they asked for one, or the doubt needs a real explanation you cannot responsibly give. Never for small talk, motivation, planning or study-habit questions.',
+      parameters: {
+        type: 'object',
+        properties: {
+          question: { type: 'string', description: "The student's doubt, restated clearly with any context the faculty needs." },
+          subject: { type: 'string', description: 'The subject, if known.' },
+        },
+        required: ['question'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'start_guided_flow',
+      description:
+        'Hands the student into one of the app\'s guided flows. STUDY_PLAN_SETUP: build a personalised study plan (asks a few questions). SAVED_PLAN: show the plan they already have. COURSE_GUIDANCE: help them choose a course. ENROLL: enrolment steps. COUNSELLOR: connect them to a human counsellor.',
+      parameters: {
+        type: 'object',
+        properties: { flow: { type: 'string', enum: ['STUDY_PLAN_SETUP', 'SAVED_PLAN', 'COURSE_GUIDANCE', 'ENROLL', 'COUNSELLOR'] } },
+        required: ['flow'],
+        additionalProperties: false,
+      },
+    },
+  },
+];
+
+const TURN_RULES = [
+  'HOW TO ANSWER THIS TURN:',
+  '- Look at what the student said and answer THAT. If it needs real data about them or the institute, call the matching tool first and answer from its result — never guess scores, weak subjects, tests or batch details.',
+  '- Prices and fees may only come from get_course_info. If you have not called it this turn, do not mention any amount.',
+  '- Doubts: give a short hint or the approach you are sure of, so the student can try it themselves. Do not teach a whole chapter, and do not state facts (current affairs, dates, syllabus details) you are not certain of. Call escalate_to_faculty only when a teacher is clearly needed, then tell the student faculty will reply.',
+  '- Plans, courses, enrolment, counsellor: use start_guided_flow — do not try to run those conversations yourself.',
+  '- If the student just asked something vague or is low on motivation, ask one good question instead of listing options.',
+  '- Keep it to 1-3 short sentences (a couple of short paragraphs at most when you genuinely need them).',
+  '- On the LAST line of your reply, write exactly: CHIPS: option one | option two | option three — 2 or 3 short things (max 5 words each) the student might plausibly tap next, written the way the student would say them, in their language. Never put chips anywhere else.',
+].join('\n');
+
+const MAX_TOOL_ROUNDS = 3;
+const TURN_DEADLINE_MS = 30000;
+const MAX_BUBBLES = 3;
+const MAX_CHIPS = 3;
+const MAX_CHIP_LENGTH = 40;
+const REPEAT_SIMILARITY = 0.75;
+
+function tokens(text: string): Set<string> {
+  return new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+}
+
+/** Word-overlap (Jaccard) check — cheap, no embeddings — for "this reply says the same thing an
+ * earlier one already did", the "same answers again and again" complaint. */
+export function isRepeat(reply: string, previous: string[]): boolean {
+  const a = tokens(reply);
+  if (a.size < 4) return false;
+  return previous.some((p) => {
+    const b = tokens(p);
+    if (b.size < 4) return false;
+    let shared = 0;
+    for (const t of a) if (b.has(t)) shared++;
+    return shared / (a.size + b.size - shared) >= REPEAT_SIMILARITY;
+  });
+}
+
+function splitChips(raw: string): { body: string; chips: string[] } {
+  const match = raw.match(/\n?[ \t]*CHIPS:[ \t]*(.+)\s*$/i);
+  if (!match) return { body: raw.trim(), chips: [] };
+  const chips = match[1]
+    .split('|')
+    .map((c) => c.trim().replace(/^["'`]+|["'`]+$/g, ''))
+    .filter((c) => c.length > 0 && c.length <= MAX_CHIP_LENGTH)
+    .slice(0, MAX_CHIPS);
+  return { body: raw.slice(0, match.index).trim(), chips };
+}
+
+function toBubbles(body: string): string[] {
+  const parts = body.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length <= MAX_BUBBLES) return parts;
+  return [...parts.slice(0, MAX_BUBBLES - 1), parts.slice(MAX_BUBBLES - 1).join('\n\n')];
+}
+
+export interface MentorTurnInput {
+  /** The pre-rendered dossier block (lib/ai/dossier.ts), or '' if it couldn't be built. */
+  dossier: string;
+  text: string;
+  /** Recent prior turns, oldest first, current message excluded. */
+  history: ChatTurn[];
+  tools: MentorTools;
+}
+
+export async function runMentorTurn({ dossier, text, history, tools }: MentorTurnInput): Promise<MentorTurnResult | null> {
+  const system = [MENTOR_PERSONA, dossier || 'You do not have any profile details for this student yet.', TURN_RULES].join('\n\n');
+  const messages: ApiMessage[] = [
+    { role: 'system', content: system },
+    ...history.map((t): ApiMessage => ({ role: t.role, content: t.content.slice(0, 600) })),
+    { role: 'user', content: text.slice(0, 1000) },
+  ];
+  const previousReplies = history.filter((t) => t.role === 'assistant').map((t) => t.content);
+  const deadline = Date.now() + TURN_DEADLINE_MS;
+  let suppliedPrice = false;
+  let final: string | null = null;
+
+  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+    if (Date.now() > deadline) return null;
+    // After the last tool round, withhold the tools so the model has to write its answer.
+    const result = await createChatMessage({
+      messages,
+      maxTokens: 400,
+      temperature: 0.6,
+      tools: round < MAX_TOOL_ROUNDS ? TOOL_DEFINITIONS : undefined,
+    });
+    if (!result) return null;
+
+    if (result.toolCalls.length === 0) {
+      final = result.content;
+      break;
+    }
+
+    messages.push({ role: 'assistant', content: result.content, tool_calls: result.toolCalls });
+    for (const call of result.toolCalls) {
+      const name = call.function.name as ToolName;
+      const executor = tools[name];
+      let out: ToolResult;
+      if (!executor) {
+        out = { text: `Unknown tool "${call.function.name}".` };
+      } else {
+        try {
+          let args: Record<string, unknown> = {};
+          try {
+            args = JSON.parse(call.function.arguments || '{}');
+          } catch {
+            // malformed arguments — run the tool with none rather than failing the whole turn
+          }
+          out = await executor(args);
+        } catch (err) {
+          console.error(`[mentor-ai] tool ${name} failed: ${err instanceof Error ? err.message : String(err)}`);
+          out = { text: 'That information could not be loaded right now. Tell the student plainly, and do not guess.' };
+        }
+      }
+      if (out.handoff) return { kind: 'handoff', flow: out.handoff };
+      if (out.suppliedPrice) suppliedPrice = true;
+      messages.push({ role: 'tool', tool_call_id: call.id, content: out.text });
+    }
+  }
+
+  if (!final) return null;
+  let { body, chips } = splitChips(final);
+  if (!body) return null;
+
+  // A price-shaped number that no tool supplied is a hallucination risk — drop the whole reply
+  // and let the rule-based path answer, same safeguard the doubt/small-talk drafts have.
+  if (!suppliedPrice && PRICE_LIKE_PATTERN.test(body)) return null;
+
+  // Same-thing-again guard: one retry, told exactly what to avoid, no tools needed.
+  if (isRepeat(body, previousReplies)) {
+    const retry = await createChatMessage({
+      messages: [
+        ...messages,
+        { role: 'assistant', content: final },
+        {
+          role: 'user',
+          content:
+            '[system note, not from the student] That draft says nearly the same thing you already said earlier in this conversation. ' +
+            'Rewrite it so it moves the conversation forward — new angle, a more specific question, or the next step — without repeating earlier wording. Keep the CHIPS line.',
+        },
+      ],
+      maxTokens: 400,
+      temperature: 0.9,
+    });
+    if (retry?.content) {
+      const redo = splitChips(retry.content);
+      if (redo.body && (suppliedPrice || !PRICE_LIKE_PATTERN.test(redo.body))) {
+        body = redo.body;
+        chips = redo.chips.length > 0 ? redo.chips : chips;
+      }
+    }
+  }
+
+  const bubbles = toBubbles(body);
+  if (bubbles.length === 0) return null;
+  return { kind: 'reply', messages: bubbles, suggestions: chips };
+}

@@ -18,6 +18,36 @@ export interface CompletionOptions {
   timeoutMs?: number;
 }
 
+export interface ToolDefinition {
+  type: 'function';
+  function: { name: string; description: string; parameters: Record<string, unknown> };
+}
+
+export interface ToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+/** The wire format of a conversation that includes tool calls. */
+export type ApiMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[] }
+  | { role: 'tool'; tool_call_id: string; content: string };
+
+export interface ToolCompletionOptions {
+  messages: ApiMessage[];
+  maxTokens: number;
+  temperature?: number;
+  timeoutMs?: number;
+  tools?: ToolDefinition[];
+}
+
+export interface ChatMessageResult {
+  content: string | null;
+  toolCalls: ToolCall[];
+}
+
 /** OpenAI error bodies can echo a (masked) key fragment — never let one reach the logs. */
 function redactKeys(text: string): string {
   return text.replace(/sk-[A-Za-z0-9_*.-]+/g, 'sk-***');
@@ -30,7 +60,12 @@ function warnMissingKeyOnce(): void {
   console.error('[mentor-ai] OPENAI_API_KEY is not set — every AI feature is falling back to canned replies.');
 }
 
-export async function createChatCompletion({ messages, maxTokens, temperature = 0, timeoutMs = 8000 }: CompletionOptions): Promise<string | null> {
+interface RawAssistantMessage {
+  content?: string | null;
+  tool_calls?: ToolCall[];
+}
+
+async function postChat(body: Record<string, unknown>, timeoutMs: number): Promise<RawAssistantMessage | null> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     warnMissingKeyOnce();
@@ -45,13 +80,13 @@ export async function createChatCompletion({ messages, maxTokens, temperature = 
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       signal: controller.signal,
-      body: JSON.stringify({ model: getOpenAIModel(), temperature, max_tokens: maxTokens, messages }),
+      body: JSON.stringify({ model: getOpenAIModel(), ...body }),
     });
     if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      let detail = body.slice(0, 200);
+      const errBody = await res.text().catch(() => '');
+      let detail = errBody.slice(0, 200);
       try {
-        const err = JSON.parse(body)?.error;
+        const err = JSON.parse(errBody)?.error;
         detail = `${err?.code ?? ''} ${err?.message ?? ''}`.trim() || detail;
       } catch {
         // non-JSON error body — the raw slice above is good enough
@@ -60,8 +95,7 @@ export async function createChatCompletion({ messages, maxTokens, temperature = 
       return null;
     }
     const data = await res.json();
-    const text: string | undefined = data?.choices?.[0]?.message?.content;
-    return text?.trim() || null;
+    return (data?.choices?.[0]?.message as RawAssistantMessage | undefined) ?? null;
   } catch (err) {
     // network error, timeout, malformed response — all "unavailable"
     console.error(`[mentor-ai] OpenAI call failed: ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`);
@@ -69,4 +103,20 @@ export async function createChatCompletion({ messages, maxTokens, temperature = 
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export async function createChatCompletion({ messages, maxTokens, temperature = 0, timeoutMs = 8000 }: CompletionOptions): Promise<string | null> {
+  const message = await postChat({ temperature, max_tokens: maxTokens, messages }, timeoutMs);
+  return message?.content?.trim() || null;
+}
+
+/** Same call, but the model may answer with tool calls instead of (or before) text — used by the
+ * mentor's tool loop. */
+export async function createChatMessage({ messages, maxTokens, temperature = 0.6, timeoutMs = 15000, tools }: ToolCompletionOptions): Promise<ChatMessageResult | null> {
+  const message = await postChat(
+    { temperature, max_tokens: maxTokens, messages, ...(tools && tools.length > 0 ? { tools, tool_choice: 'auto' } : {}) },
+    timeoutMs
+  );
+  if (!message) return null;
+  return { content: message.content?.trim() || null, toolCalls: message.tool_calls ?? [] };
 }

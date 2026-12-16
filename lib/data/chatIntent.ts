@@ -163,7 +163,7 @@ export async function looksLikeAnswerTo(question: string, reply: string, history
 // principle still get a model to comply. If the draft contains anything price-shaped regardless
 // of why, it's discarded rather than risk ever showing a real-looking (and possibly wrong) number
 // to a student; the caller's existing ticket-only fallback covers it exactly like unavailability.
-const PRICE_LIKE_PATTERN = /[₹$]\s?\d|\brs\.?\s?\d|\bprice is\b|\bcosts?\s+(rs|inr|₹|\d)/i;
+export const PRICE_LIKE_PATTERN =/[₹$]\s?\d|\brs\.?\s?\d|\bprice is\b|\bcosts?\s+(rs|inr|₹|\d)/i;
 
 export async function draftDoubtReply(message: string, student: StudentContext, history: ChatTurn[] = []): Promise<string | null> {
   const system =

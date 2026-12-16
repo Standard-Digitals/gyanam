@@ -7,6 +7,7 @@ import { matchExamCategory } from '@/lib/data/examCategories';
 import { classifyUnmatchedMessage, looksLikeAnswerTo, draftDoubtReply, draftSmallTalkReply, generateAiPracticeQuiz, AI_QUIZ_SAFE_SUBJECTS, type StudentContext } from '@/lib/data/chatIntent';
 import { isMentorV2 } from '@/lib/ai/config';
 import { buildStudentDossier } from '@/lib/ai/dossier';
+import { runMentorTurn, type HandoffFlow, type MentorTools } from '@/lib/ai/mentor';
 import type { KnownIntentId } from '@/lib/data/chatIntent';
 import {
   EXAM_NAME_PROMPT,
@@ -1260,6 +1261,106 @@ async function createCounsellorLead(name: string, phone: string, email: string |
   });
 }
 
+/** The exact phrases that make the rule-based dispatcher start each guided flow — used when the
+ * AI mentor (MENTOR_V2) decides a message belongs to one of them, so those multi-step
+ * conversations keep running through the code that already handles them. */
+const HANDOFF_TRIGGER_TEXT: Record<HandoffFlow, string> = {
+  STUDY_PLAN_SETUP: 'How should I prepare for my exam?',
+  SAVED_PLAN: "What's my plan today?",
+  COURSE_GUIDANCE: 'Which course should I take?',
+  ENROLL: 'How do I enroll?',
+  COUNSELLOR: 'Talk to a counsellor',
+};
+
+const CENTERS_TEXT = 'Gyanam centers: Chandigarh, Guwahati, New Delhi and Assam.';
+
+/** The tools the AI mentor can call — each one is an existing, deterministic data function, so
+ * every number and name in an AI reply comes from the database, not from the model's memory. */
+function buildMentorTools(user: { id: string; name: string | null; phone: string; email: string | null; targetExam: string | null }): MentorTools {
+  const name = user.name || 'there';
+  return {
+    get_progress_summary: async () => {
+      const full = await getMyProgress(user.id, name, user.targetExam);
+      if (full) return { text: full.summary };
+      const basic = await getBasicProgress(user.id, user.targetExam);
+      if (!basic) return { text: 'The student has not attempted any quiz or mock test yet, so there is no performance data to report.' };
+      return {
+        text:
+          `${basic.totalAttempts} test attempt(s), ${basic.avgAccuracy}% average accuracy.` +
+          (basic.bestSubject ? ` Strongest subject: ${basic.bestSubject.subject} (${basic.bestSubject.avgAccuracy}%).` : '') +
+          (basic.weakestSubject ? ` Weakest: ${basic.weakestSubject.subject} (${basic.weakestSubject.avgAccuracy}%).` : '') +
+          ' They are not enrolled in a course, so there is no comparison with a batch.',
+      };
+    },
+
+    get_weak_areas: async () => {
+      const [subjects, mistakeGroups] = await Promise.all([
+        getSubjectStrength(user.id, user.targetExam),
+        prisma.questionMistake.groupBy({ by: ['subject'], where: { userId: user.id }, _count: { _all: true } }),
+      ]);
+      if (subjects.length === 0 && mistakeGroups.length === 0) {
+        return { text: 'No test data yet — the student has not attempted a quiz or mock test, so there is nothing measured about their weak areas. A short practice test would be the way to find out.' };
+      }
+      const sorted = [...subjects].sort((a, b) => a.avgAccuracy - b.avgAccuracy);
+      const lines: string[] = [];
+      if (sorted.length > 0) lines.push(`Subjects by accuracy, weakest first: ${sorted.map((s) => `${s.subject} ${s.avgAccuracy}%`).join(', ')}.`);
+      if (mistakeGroups.length > 0) {
+        const top = [...mistakeGroups].sort((a, b) => b._count._all - a._count._all).slice(0, 3);
+        lines.push(`Most wrong/skipped questions are in: ${top.map((g) => `${g.subject} (${g._count._all})`).join(', ')}.`);
+      }
+      return { text: lines.join(' ') };
+    },
+
+    get_open_test: async () => {
+      const enrollments = await prisma.enrollment.findMany({ where: { userId: user.id, status: 'ACTIVE' }, select: { courseId: true } });
+      const open = await findAnyOpenTest(user.id, enrollments.map((e) => e.courseId), user.targetExam);
+      return {
+        text: open
+          ? `"${open.title}" (${open.kind === 'mock' ? 'mock test' : 'quiz'}) is open and not yet attempted. The student can take it right here in the Test tab at the top of this chat.`
+          : 'Nothing unattempted is open right now; new tests are added often.',
+      };
+    },
+
+    get_course_info: async () => {
+      const [course, enrolled] = await Promise.all([getSuggestedCourse(user.targetExam), isUserEnrolled(user.id)]);
+      if (!course) return { text: 'There is no specific course to recommend right now. The Courses tab lists everything on offer.' };
+      return {
+        suppliedPrice: true,
+        text:
+          `Recommended course: ${course.title}. Price: ₹${course.discountPrice} right now (usually ₹${course.originalPrice}). ` +
+          `Why it fits: ${course.reasons.join(' ')} The student can enroll from the My Plan tab, or ask for a counsellor.` +
+          (enrolled ? ' NOTE: this student is already enrolled in a course.' : ''),
+      };
+    },
+
+    get_faculty: async () => {
+      const mentors = await prisma.mentor.findMany({ orderBy: { rating: 'desc' }, take: 4 });
+      return { text: mentors.length ? mentors.map((m) => `${m.name} — ${m.subject} (${m.title})`).join('; ') : 'No faculty details available; the About page has the full team.' };
+    },
+
+    get_new_batch: async () => {
+      const course = await prisma.course.findFirst({ orderBy: { createdAt: 'desc' } });
+      return { text: course ? `Newest batch: "${course.title}", starts ${course.startDate}. Full timings are on the Courses page.` : 'No new batch announced right now.' };
+    },
+
+    get_centers: async () => ({ text: CENTERS_TEXT }),
+
+    escalate_to_faculty: async (args) => {
+      const question = String(args.question ?? '').trim().slice(0, 1000);
+      const subject = String(args.subject ?? '').trim().slice(0, 60);
+      if (!question) return { text: 'No question was provided, so nothing was sent.' };
+      const ticket = await createDoubtTicket(name, user.phone, user.email, subject ? `[${subject}] ${question}` : question);
+      return { text: `Sent to faculty as ticket ${ticket}. Tell the student a faculty member will reply, and mention the ticket number.` };
+    },
+
+    start_guided_flow: async (args) => {
+      const flow = String(args.flow ?? '') as HandoffFlow;
+      if (!(flow in HANDOFF_TRIGGER_TEXT)) return { text: 'Unknown flow.' };
+      return { text: 'Handing over to the guided flow.', handoff: flow };
+    },
+  };
+}
+
 /**
  * Mostly rule-based dispatch (regex intent matching against fixed reply builders) — each branch
  * pulls the student's real data (course, pending tests, progress, subject accuracy) so answers
@@ -1294,7 +1395,9 @@ export async function sendChatMessage(
   },
   text: string
 ): Promise<ReplyWithSuggestions> {
-  const trimmed = text.trim().slice(0, 1000);
+  // `let`: when the AI mentor hands a message into one of the guided flows, this becomes that
+  // flow's trigger phrase so the existing dispatcher below picks it up.
+  let trimmed = text.trim().slice(0, 1000);
   if (!trimmed) throw new Error('Message cannot be empty');
 
   await prisma.aiMentorMessage.create({ data: { userId: user.id, role: 'user', content: trimmed } });
@@ -1373,12 +1476,33 @@ export async function sendChatMessage(
   // in reply to an unrelated study question. Best-effort OpenAI sanity check: unavailable or
   // inconclusive just keeps the pre-existing behavior for that prompt (save-as-typed, or
   // assume-yes) exactly as before this existed.
-  if (pendingAnswer) {
+  // Only a real intake prompt can be "answered" — the last assistant message is just any reply
+  // most of the time, and asking the model whether a message answers *that* was a wasted call.
+  const awaitingIntakeAnswer = !!pendingAnswer && QUESTION_TEXT_TO_ID.has(pendingAnswer);
+  if (pendingAnswer && awaitingIntakeAnswer) {
     const looksValid = await looksLikeAnswerTo(pendingAnswer, trimmed, recentForAi);
     if (!looksValid) pendingAnswer = null;
   }
 
-  if (pendingAnswer === EXAM_NAME_PROMPT) {
+  // MENTOR_V2: AI-first. When the student isn't in the middle of answering an intake question, the
+  // model reads the message (with their dossier and the recent conversation) and either replies,
+  // using tools for real data, or hands the message into a guided flow. Anything it can't safely
+  // answer returns null and drops through to the rule-based dispatcher below, unchanged.
+  let mentorReply: { messages: string[]; suggestions: string[] } | null = null;
+  if (isMentorV2() && !(pendingAnswer && awaitingIntakeAnswer)) {
+    const ctx = await getStudentCtx();
+    const turn = await runMentorTurn({ dossier: ctx.dossier ?? '', text: trimmed, history: recentForAi, tools: buildMentorTools(user) });
+    if (turn?.kind === 'reply') {
+      mentorReply = { messages: turn.messages, suggestions: turn.suggestions.length > 0 ? turn.suggestions : defaultSuggestions(!!user.targetExam) };
+    } else if (turn?.kind === 'handoff') {
+      trimmed = HANDOFF_TRIGGER_TEXT[turn.flow];
+    }
+  }
+
+  if (mentorReply) {
+    reply = mentorReply.messages;
+    suggestions = mentorReply.suggestions;
+  } else if (pendingAnswer === EXAM_NAME_PROMPT) {
     const examName = trimmed.slice(0, 120);
     await prisma.user.update({ where: { id: user.id }, data: { targetExam: examName } });
     const enrolled = await isUserEnrolled(user.id);
