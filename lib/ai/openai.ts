@@ -41,6 +41,8 @@ export interface ToolCompletionOptions {
   temperature?: number;
   timeoutMs?: number;
   tools?: ToolDefinition[];
+  /** Overrides OPENAI_MODEL for this one call. */
+  model?: string;
 }
 
 export interface ChatMessageResult {
@@ -112,9 +114,9 @@ export async function createChatCompletion({ messages, maxTokens, temperature = 
 
 /** Same call, but the model may answer with tool calls instead of (or before) text — used by the
  * mentor's tool loop. */
-export async function createChatMessage({ messages, maxTokens, temperature = 0.6, timeoutMs = 15000, tools }: ToolCompletionOptions): Promise<ChatMessageResult | null> {
+export async function createChatMessage({ messages, maxTokens, temperature = 0.6, timeoutMs = 15000, tools, model }: ToolCompletionOptions): Promise<ChatMessageResult | null> {
   const message = await postChat(
-    { temperature, max_tokens: maxTokens, messages, ...(tools && tools.length > 0 ? { tools, tool_choice: 'auto' } : {}) },
+    { temperature, max_tokens: maxTokens, messages, ...(model ? { model } : {}), ...(tools && tools.length > 0 ? { tools, tool_choice: 'auto' } : {}) },
     timeoutMs
   );
   if (!message) return null;

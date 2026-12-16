@@ -1,5 +1,6 @@
 import { createChatCompletion, createChatMessage, type ApiMessage, type ToolDefinition } from '@/lib/ai/openai';
 import { MENTOR_PERSONA } from '@/lib/ai/persona';
+import { getMentorModel } from '@/lib/ai/config';
 import { PRICE_LIKE_PATTERN, type ChatTurn } from '@/lib/data/chatIntent';
 
 /**
@@ -67,7 +68,8 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     type: 'function',
     function: {
       name: 'get_open_test',
-      description: 'Finds a practice quiz or mock test the student has not attempted yet and says where to take it. Call this when they ask for a test, quiz or practice.',
+      description:
+        'Finds a practice quiz or mock test the student has not attempted yet and says where to take it. Call this ONLY when the student explicitly asks for a test, quiz or mock to take now. Do NOT call it just to suggest practice, and do not use it to answer a question about a weak subject — the test it finds may be on a different subject.',
       parameters: noParams,
     },
   },
@@ -131,7 +133,7 @@ const TURN_RULES = [
   '- Doubts: give a short hint or the approach you are sure of, so the student can try it themselves. Do not teach a whole chapter, and do not state facts (current affairs, dates, syllabus details) you are not certain of. Call escalate_to_faculty only when a teacher is clearly needed, then tell the student faculty will reply.',
   '- Plans, courses, enrolment, counsellor: use start_guided_flow — do not try to run those conversations yourself.',
   '- If the student just asked something vague or is low on motivation, ask one good question instead of listing options.',
-  '- Be useful even when you have no data. If they name a weak subject but have no test results yet, do not only tell them to take a test: give ONE concrete first step they can start today (for example a specific 15-minute routine for that subject), then suggest a short practice test so you can see where they actually stand.',
+  '- Be useful even when you have no data. When a student says they are weak in a subject or asks what to do, ALWAYS give ONE concrete first step they can start today (a specific 15-minute routine for that subject, a type of question to practise, a habit for reviewing mistakes) BEFORE anything else. Only then, if there is no test data yet, suggest a short practice test so you can see where they really stand. A reply that only says "take a test" or only asks a question is not good enough. Shape of a good reply (do not copy the wording): "Chalo Reasoning se shuru karte hain — roz 15 minute ek hi type ke sawal (jaise series) lagakar dekhiye aur har galti ka pattern note kijiye. Abhi koi test nahi diya, to ek chhota practice test dekhte hain ki aap kahan atakte hain. Kaisa lagta hai?"',
   '- Keep it to 1-3 short sentences (a couple of short paragraphs at most when you genuinely need them).',
   '- On the LAST line of your reply, write exactly: CHIPS: option one | option two | option three — 2 or 3 short things (max 5 words each) the student might plausibly tap next, written the way the student would say them, in their language. Never put chips anywhere else.',
 ].join('\n');
@@ -237,6 +239,7 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
       messages,
       maxTokens: 400,
       temperature: 0.6,
+      model: getMentorModel(),
       tools: round < MAX_TOOL_ROUNDS ? TOOL_DEFINITIONS : undefined,
     });
     if (!result) return null;
@@ -296,6 +299,7 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
       ],
       maxTokens: 400,
       temperature: 0.9,
+      model: getMentorModel(),
     });
     if (retry?.content) {
       const redo = splitChips(retry.content);
