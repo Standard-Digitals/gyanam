@@ -1381,6 +1381,10 @@ function buildMentorTools(user: { id: string; name: string | null; phone: string
         `Latest submission: "${source?.title ?? 'a test'}" (${latest.kind === 'mock' ? 'mock test' : 'quiz'}${subject ? `, ${subject}` : ''}), submitted ${minutesAgo} minute(s) ago.`,
         `Result: ${a.correctCount} correct, ${a.incorrectCount} wrong, ${a.unattemptedCount} skipped — accuracy ${a.accuracy}%, ${a.obtainedMarks} marks, took ${Math.round(a.timeTakenSec / 60)} minute(s).`,
       ];
+      const totalQuestions = a.correctCount + a.incorrectCount + a.unattemptedCount;
+      if (totalQuestions < 10) {
+        lines.push(`This was a short test (${totalQuestions} questions), so it is a small sample: say what it suggests, but do not claim certainty about their concepts or draw big conclusions from it.`);
+      }
       if (mistakes.length > 0) {
         lines.push(`Some questions they missed: ${mistakes.map((m) => `${m.wasSkipped ? '[skipped] ' : ''}${m.subject}: "${m.questionText.slice(0, 90)}"`).join(' | ')}`);
       }
