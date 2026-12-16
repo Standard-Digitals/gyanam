@@ -4,7 +4,9 @@ import { getSubjectStrength } from '@/lib/data/performance';
 import { getMyProgress, getBasicProgress } from '@/lib/data/myProgress';
 import { suggestExamPeriod } from '@/lib/data/examDateSuggestion';
 import { matchExamCategory } from '@/lib/data/examCategories';
-import { classifyUnmatchedMessage, looksLikeAnswerTo, draftDoubtReply, draftSmallTalkReply, generateAiPracticeQuiz, AI_QUIZ_SAFE_SUBJECTS } from '@/lib/data/chatIntent';
+import { classifyUnmatchedMessage, looksLikeAnswerTo, draftDoubtReply, draftSmallTalkReply, generateAiPracticeQuiz, AI_QUIZ_SAFE_SUBJECTS, type StudentContext } from '@/lib/data/chatIntent';
+import { isMentorV2 } from '@/lib/ai/config';
+import { buildStudentDossier } from '@/lib/ai/dossier';
 import type { KnownIntentId } from '@/lib/data/chatIntent';
 import {
   EXAM_NAME_PROMPT,
@@ -1307,6 +1309,16 @@ export async function sendChatMessage(
     weakSubject: user.weakSubject,
     studyHoursPerDay: user.studyHoursPerDay,
   };
+  // With MENTOR_V2 on, the AI backstops get the full dossier (scores, weak subjects, days left…)
+  // and the Gyanmitra persona instead of the five fields above. Built lazily and at most once per
+  // message, so a message that never reaches an AI reply pays nothing for it; off (the default) or
+  // a failed build returns the basic context unchanged.
+  let dossier: string | undefined;
+  const getStudentCtx = async (): Promise<StudentContext> => {
+    if (!isMentorV2()) return studentCtx;
+    if (dossier === undefined) dossier = await buildStudentDossier(user);
+    return dossier ? { ...studentCtx, dossier } : studentCtx;
+  };
   let reply: string[];
   let suggestions: string[] = defaultSuggestions(!!user.targetExam);
 
@@ -1722,7 +1734,7 @@ export async function sendChatMessage(
   } else if (GREETING_PATTERN.test(trimmed)) {
     // Same greeting for every student every time was one of the most visible "robotic" tells, so
     // let the AI greet them; the fixed lines remain the fallback when it's unavailable.
-    const greeting = await draftSmallTalkReply(trimmed, studentCtx, recentForAi);
+    const greeting = await draftSmallTalkReply(trimmed, await getStudentCtx(), recentForAi);
     reply = greeting
       ? [greeting]
       : lastAssistant
@@ -1744,7 +1756,7 @@ export async function sendChatMessage(
       if (classification.smallTalk) {
         // A reply to what the student actually said; the old fixed line is only the fallback for
         // when OpenAI is unavailable.
-        const chat = await draftSmallTalkReply(trimmed, studentCtx, recentForAi);
+        const chat = await draftSmallTalkReply(trimmed, await getStudentCtx(), recentForAi);
         reply = [chat ?? `Happy to help, ${name}! Let me know if you need your plan, a test, or anything else.`];
         suggestions = defaultSuggestions(!!user.targetExam);
       } else if (classification.intents[0]) {
@@ -1759,7 +1771,7 @@ export async function sendChatMessage(
         // ticket, only soften the wait.
         const [ticketNumber, drafted] = await Promise.all([
           createDoubtTicket(name, user.phone, user.email, trimmed),
-          draftDoubtReply(trimmed, studentCtx, recentForAi),
+          draftDoubtReply(trimmed, await getStudentCtx(), recentForAi),
         ]);
         reply = drafted
           ? [drafted, `I've also flagged this for your faculty (ticket ${ticketNumber}) in case you need more specific detail.`]
@@ -1791,12 +1803,12 @@ export async function sendChatMessage(
       if (classification.hasDoubt) {
         const [ticketNumber, drafted] = await Promise.all([
           createDoubtTicket(name, user.phone, user.email, trimmed),
-          draftDoubtReply(trimmed, studentCtx, recentForAi),
+          draftDoubtReply(trimmed, await getStudentCtx(), recentForAi),
         ]);
         if (drafted) replyParts.push(drafted);
         replyParts.push(`I've also flagged this for your faculty (ticket ${ticketNumber}) in case you need more specific detail.`);
       } else if (classification.smallTalk && replyParts.length === 0) {
-        replyParts.push((await draftSmallTalkReply(trimmed, studentCtx, recentForAi)) ?? `Happy to help, ${name}!`);
+        replyParts.push((await draftSmallTalkReply(trimmed, await getStudentCtx(), recentForAi)) ?? `Happy to help, ${name}!`);
       }
 
       reply = replyParts.length > 0 ? replyParts : [`Happy to help, ${name}! Let me know if you need your plan, a test, or anything else.`];

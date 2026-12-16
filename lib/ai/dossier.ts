@@ -1,0 +1,107 @@
+import { prisma } from '@/lib/prisma';
+import { getBasicProgress } from '@/lib/data/myProgress';
+import { getSubjectStrength } from '@/lib/data/performance';
+
+/**
+ * Everything the mentor already knows about a student, rendered as a short text block for the AI's
+ * system prompt — so a reply can be about *this* student (their exam, how many days are left,
+ * which subject is dragging them down) instead of generic. Every line is a fact computed from the
+ * app's own data; nothing here is generated. Best-effort: any failure returns '' and the caller
+ * falls back to the basic profile context.
+ */
+
+const DAY = 86400000;
+
+export interface DossierUser {
+  id: string;
+  name: string | null;
+  targetExam: string | null;
+  examDate: string | null;
+  qualification: string | null;
+  marksPercentage: string | null;
+  examStage: string | null;
+  studyHoursPerDay: string | null;
+  weakSubject: string | null;
+  syllabusProgress: string | null;
+}
+
+function describeExamDate(examDate: string | null): string | null {
+  if (!examDate) return null;
+  const parsed = new Date(examDate);
+  if (isNaN(parsed.getTime())) return `exam date (as the student put it): ${examDate}`;
+  const days = Math.round((parsed.getTime() - Date.now()) / DAY);
+  if (days < 0) return `exam date: ${examDate} (this date has already passed — ask if it was rescheduled)`;
+  return `exam date: ${examDate} (about ${days} day${days === 1 ? '' : 's'} away)`;
+}
+
+function describeRecency(iso: string | undefined): string | null {
+  if (!iso) return null;
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / DAY);
+  if (!Number.isFinite(days) || days < 0) return null;
+  if (days === 0) return 'last test was today';
+  return `last test was ${days} day${days === 1 ? '' : 's'} ago`;
+}
+
+export async function buildStudentDossier(user: DossierUser): Promise<string> {
+  try {
+    const [enrollment, progress, subjects, unreviewedMistakes] = await Promise.all([
+      prisma.enrollment.findFirst({ where: { userId: user.id, status: 'ACTIVE' }, orderBy: { enrolledAt: 'desc' }, select: { courseId: true } }),
+      getBasicProgress(user.id, user.targetExam),
+      getSubjectStrength(user.id, user.targetExam),
+      prisma.questionMistake.count({ where: { userId: user.id, reviewedAt: null } }),
+    ]);
+    const course = enrollment ? await prisma.course.findUnique({ where: { id: enrollment.courseId }, select: { title: true } }) : null;
+
+    const firstName = user.name?.trim().split(/\s+/)[0];
+    const lines: string[] = [];
+
+    if (firstName) lines.push(`Name: ${firstName}`);
+
+    const exam = [user.targetExam ? `Preparing for: ${user.targetExam}` : null, describeExamDate(user.examDate)].filter(Boolean);
+    if (exam.length) lines.push(exam.join('; '));
+
+    const background = [
+      user.qualification ? `qualification: ${user.qualification}` : null,
+      user.marksPercentage ? `marks: ${user.marksPercentage}` : null,
+      user.examStage ? `stage: ${user.examStage}` : null,
+    ].filter(Boolean);
+    if (background.length) lines.push(`Background — ${background.join('; ')}`);
+
+    const habits = [
+      user.studyHoursPerDay ? `studies about ${user.studyHoursPerDay} per day` : null,
+      user.weakSubject ? `says their weak subject is ${user.weakSubject}` : null,
+      user.syllabusProgress ? `syllabus progress they reported: ${user.syllabusProgress}` : null,
+    ].filter(Boolean);
+    if (habits.length) lines.push(`Study habits — ${habits.join('; ')}`);
+
+    lines.push(course ? `Enrolled in: ${course.title}` : 'Not enrolled in any Gyanam course yet');
+
+    if (progress) {
+      const trend = progress.recentAttempts.map((a) => `${a.accuracy}%`).join(', ');
+      const parts = [
+        `${progress.totalAttempts} test attempt${progress.totalAttempts === 1 ? '' : 's'} so far, ${progress.avgAccuracy}% average accuracy`,
+        trend ? `most recent scores, oldest to newest: ${trend}` : null,
+        describeRecency(progress.recentAttempts[progress.recentAttempts.length - 1]?.date),
+      ].filter(Boolean);
+      lines.push(`Tests — ${parts.join('; ')}`);
+    } else {
+      lines.push('Tests — has not attempted any quiz or mock test yet');
+    }
+
+    if (subjects.length > 0) {
+      const sorted = [...subjects].sort((a, b) => a.avgAccuracy - b.avgAccuracy);
+      const weakest = sorted.slice(0, 3).map((s) => `${s.subject} ${s.avgAccuracy}%`).join(', ');
+      const best = sorted[sorted.length - 1];
+      lines.push(`Subjects by measured accuracy — weakest: ${weakest}${sorted.length > 1 ? `; strongest: ${best.subject} ${best.avgAccuracy}%` : ''}`);
+    }
+
+    if (unreviewedMistakes > 0) {
+      lines.push(`${unreviewedMistakes} wrong or skipped question${unreviewedMistakes === 1 ? '' : 's'} not yet reviewed in the My Mistakes tab`);
+    }
+
+    return `WHAT YOU KNOW ABOUT THIS STUDENT (from the app — treat as facts, and never invent anything beyond this):\n${lines.map((l) => `- ${l}`).join('\n')}`;
+  } catch (err) {
+    console.error(`[mentor-ai] could not build student dossier: ${err instanceof Error ? err.message : String(err)}`);
+    return '';
+  }
+}
