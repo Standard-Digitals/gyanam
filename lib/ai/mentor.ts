@@ -142,7 +142,8 @@ const TURN_RULES = [
   '- NEVER ask the student for information you already have — their scores, how many tests they took, their exam, their weak subject. Use it. When they say they want to discuss their results or progress, call get_progress_summary and discuss THOSE numbers right away: say honestly what they mean (for example, accuracy this low usually points to gaps in the basic concepts, not carelessness), name the one thing to fix first, and give a concrete next step. Do not ask "how did your test go?" when you can see how it went. If only one subject has measured data, say that, and say the other subjects are not measured yet.',
   '- Be useful even when you have no data. When a student says they are weak in a subject or asks what to do, ALWAYS give ONE concrete first step they can start today (a specific 15-minute routine for that subject, a type of question to practise, a habit for reviewing mistakes) BEFORE anything else. Only then, if there is no test data yet, suggest a short practice test so you can see where they really stand. A reply that only says "take a test" or only asks a question is not good enough. Shape of a good reply (do not copy the wording): "Chalo Reasoning se shuru karte hain — roz 15 minute ek hi type ke sawal (jaise series) lagakar dekhiye aur har galti ka pattern note kijiye. Abhi koi test nahi diya, to ek chhota practice test dekhte hain ki aap kahan atakte hain. Kaisa lagta hai?"',
   '- Keep it to 1-3 short sentences (a couple of short paragraphs at most when you genuinely need them).',
-  '- On the LAST line of your reply, write exactly: CHIPS: option one | option two | option three — 2 or 3 short things (max 5 words each) the student might plausibly tap next, written the way the student would say them, in their language. Never put chips anywhere else.',
+  '- Keep the conversation moving. When the student says yes, okay or "I am ready", do NOT repeat advice you already gave and do NOT wrap up with encouragement. Take the next concrete step: offer the practice test on that subject, tell them exactly what to do right now and ask them to come back and tell you how it went, or move on to the next thing they need. Never end a turn with only "all the best" or "feel free to ask".',
+  '- Do not write quick-reply buttons or a CHIPS line; the app adds those separately.',
 ].join('\n');
 
 const MAX_TOOL_ROUNDS = 3;
@@ -184,21 +185,31 @@ function splitChips(raw: string): { body: string; chips: string[] } {
   return { body: raw.slice(0, match.index).trim(), chips: cleanChips(match[1].split('|')) };
 }
 
-/** Safety net for when the model skipped the CHIPS line: a tiny dedicated call, so the quick-reply
- * chips still follow the actual conversation instead of falling back to the same fixed list. */
+/** The quick-reply chips, from a tiny dedicated call made after every reply. Asking the main model
+ * to append them to its own answer didn't hold up — a small model drops or mangles that format
+ * (English chips under a Hinglish chat, chips for things the app can't do). This call has one
+ * job, so it follows it: chips that follow the conversation, in the student's own language, and
+ * only for things the mentor can actually do. */
 async function suggestChips(studentMessage: string, reply: string): Promise<string[]> {
   const out = await createChatCompletion({
-    maxTokens: 70,
+    maxTokens: 80,
     temperature: 0.5,
     timeoutMs: 6000,
     messages: [
       {
         role: 'system',
         content:
-          'In an exam-prep chat app, a student sent a message and their mentor replied. Write 2 or 3 short things the ' +
-          'student might plausibly tap next (max 5 words each), worded the way the student would say them, in the ' +
-          "same language and script as the student's message (e.g. Hinglish in Roman letters). Reply with ONLY a JSON " +
-          'array of strings.',
+          'In an exam-prep chat app, a student sent a message and their mentor replied. Write 2 or 3 short quick-reply ' +
+          'buttons the student might tap NEXT (max 5 words each), worded exactly the way the student would say them.\n' +
+          "LANGUAGE: use the same language and script as the student's message. If it is Hinglish (Hindi in Roman " +
+          'letters), the buttons must be Hinglish too, e.g. "Haan, test dete hain", "Mera plan dikhao", "Aur tips batao". ' +
+          'Never switch to English buttons for a Hinglish chat.\n' +
+          'ONLY suggest things the mentor can really do: see their progress or weak subjects, take a practice test ' +
+          '(optionally on a named subject), see or build their study plan, review their mistakes, get a study tip, ' +
+          'learn about courses or faculty, talk to a counsellor or faculty member. Do not invent features such as test ' +
+          'schedules, reminders or calendars. They should follow naturally from what the mentor just said — answer a ' +
+          'question it asked, or move to the next step.\n' +
+          'Reply with ONLY a JSON array of strings.',
       },
       { role: 'user', content: `Student: ${studentMessage.slice(0, 300)}\nMentor: ${reply.slice(0, 500)}` },
     ],
@@ -301,7 +312,7 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
           role: 'user',
           content:
             '[system note, not from the student] That draft says nearly the same thing you already said earlier in this conversation. ' +
-            'Rewrite it so it moves the conversation forward — new angle, a more specific question, or the next step — without repeating earlier wording. Keep the CHIPS line.',
+            'Rewrite it so it moves the conversation forward — new angle, a more specific question, or the next step — without repeating earlier wording.',
         },
       ],
       maxTokens: 400,
@@ -317,7 +328,10 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
     }
   }
 
-  if (chips.length === 0) chips = await suggestChips(text, body);
+  // A stray CHIPS line from the model is still stripped above, but the buttons shown always come
+  // from the dedicated call, so they stay in the student's language and within what the app can do.
+  const suggested = await suggestChips(text, body);
+  if (suggested.length > 0) chips = suggested;
 
   const bubbles = toBubbles(body);
   if (bubbles.length === 0) return null;
