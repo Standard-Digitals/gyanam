@@ -1600,7 +1600,10 @@ export async function sendChatMessage(
     const ctx = await getStudentCtx();
     const turn = await runMentorTurn({ dossier: ctx.dossier ?? '', text: trimmed, history: recentForAi, tools: buildMentorTools(user) });
     if (turn?.kind === 'reply') {
-      mentorReply = { messages: turn.messages, suggestions: turn.suggestions.length > 0 ? turn.suggestions : defaultSuggestions(!!user.targetExam) };
+      mentorReply = {
+        messages: turn.messages,
+        suggestions: turn.suggestions.length > 0 ? turn.suggestions : turn.noSuggestions ? [] : defaultSuggestions(!!user.targetExam),
+      };
     } else if (turn?.kind === 'handoff') {
       trimmed = HANDOFF_TRIGGER_TEXT[turn.flow];
     }

@@ -44,7 +44,7 @@ export interface ToolResult {
 export type MentorTools = Record<ToolName, (args: Record<string, unknown>) => Promise<ToolResult>>;
 
 export type MentorTurnResult =
-  | { kind: 'reply'; messages: string[]; suggestions: string[] }
+  | { kind: 'reply'; messages: string[]; suggestions: string[]; noSuggestions?: boolean }
   | { kind: 'handoff'; flow: HandoffFlow };
 
 const noParams = { type: 'object', properties: {}, additionalProperties: false };
@@ -156,6 +156,7 @@ const TURN_RULES = [
   '- Keep it to 1-3 short sentences (a couple of short paragraphs at most when you genuinely need them).',
   '- NEVER promise to do something "later" or "in a while" ("main dekh leta hoon", "thodi der mein feedback deta hoon") — you have no later. Either do it right now with a tool, or say plainly what you cannot do. When the student says they submitted or finished a test, call get_latest_test_result and give the feedback in the SAME reply: the score and accuracy in plain words, the one thing that stands out (skipped questions, time, a pattern in what they got wrong), and one concrete next step such as reviewing the wrong questions in the My Mistakes tab. Do not ask how the test felt before you have said what the result was.',
   '- Broad strategy questions ("how should I prepare", "how do I crack this exam"): do NOT dump a generic multi-point plan or an article. Give one or two sentences of direction grounded in THIS student\'s data (their weak subject, their scores, the time left), then offer to build their personal plan together. Never write numbered or bulleted lists, bold text, or headings — this is a chat message, not a document.',
+  '- When you have asked the student to send or type something (their exact question, details), just wait for it. Do not say you are already "looking at", "checking" or "reviewing" it — nothing has arrived yet.',
   '- Keep the conversation moving. When the student says yes, okay or "I am ready", do NOT repeat advice you already gave and do NOT wrap up with encouragement. Take the next concrete step: offer the practice test on that subject, tell them exactly what to do right now and ask them to come back and tell you how it went, or move on to the next thing they need. Never end a turn with only "all the best" or "feel free to ask".',
   '- Do not write quick-reply buttons or a CHIPS line; the app adds those separately.',
 ].join('\n');
@@ -222,7 +223,7 @@ function splitChips(raw: string): { body: string; chips: string[] } {
  * (English chips under a Hinglish chat, chips for things the app can't do). This call has one
  * job, so it follows it: chips that follow the conversation, in the student's own language, and
  * only for things the mentor can actually do. */
-async function suggestChips(studentMessage: string, reply: string, language: ReplyLanguage | null): Promise<string[]> {
+async function suggestChips(studentMessage: string, reply: string, language: ReplyLanguage | null): Promise<string[] | null> {
   const out = await createChatCompletion({
     maxTokens: language === 'HINDI' ? 200 : 80,
     temperature: 0.5,
@@ -243,19 +244,24 @@ async function suggestChips(studentMessage: string, reply: string, language: Rep
           '"more tests" or "a list of tests". Never suggest something the student has just asked for — they are tapping a ' +
           'button to go FORWARD, not to repeat their last message. They should follow naturally from what the mentor just said — answer a ' +
           'question it asked, or move to the next step.\n' +
+          'EXCEPTION: if the mentor\'s last message asks the student to TYPE or PASTE something specific — their exact ' +
+          'question, a number, details — then no button can answer it, so reply with an empty array [].\n' +
           'Reply with ONLY a JSON array of strings.',
       },
       { role: 'user', content: `Student: ${studentMessage.slice(0, 300)}\nMentor: ${reply.slice(0, 500)}` },
     ],
   });
-  if (!out) return [];
+  if (!out) return null;
   try {
     const parsed = JSON.parse(out.replace(/```json|```/g, '').trim());
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) return null;
+    // Deliberately none: the mentor is waiting for the student to type something.
+    if (parsed.length === 0) return [];
     // A chip that just restates what the student typed isn't a next step — drop it.
-    return cleanChips(parsed).filter((chip) => !sameWords(chip, studentMessage));
+    const chips = cleanChips(parsed).filter((chip) => !sameWords(chip, studentMessage));
+    return chips.length > 0 ? chips : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -395,11 +401,17 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
 
   // A stray CHIPS line from the model is still stripped above, but the buttons shown always come
   // from the dedicated call, so they stay in the student's language and within what the app can do.
+  // An empty list from that call is deliberate (the mentor is waiting for the student to type
+  // something) and is passed on as 'no buttons'; null means it failed, so the caller's defaults apply.
   const suggested = await suggestChips(text, body, language);
-  if (suggested.length > 0) chips = suggested;
+  let noSuggestions = false;
+  if (suggested !== null) {
+    if (suggested.length === 0) noSuggestions = true;
+    else chips = suggested;
+  }
 
   // The chat widget shows text as-is, so markdown the model writes anyway would appear as raw ** and #.
   const bubbles = toBubbles(stripMarkdown(body));
   if (bubbles.length === 0) return null;
-  return { kind: 'reply', messages: bubbles, suggestions: chips };
+  return { kind: 'reply', messages: bubbles, suggestions: noSuggestions ? [] : chips, noSuggestions };
 }
