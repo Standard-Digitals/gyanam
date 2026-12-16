@@ -8,6 +8,7 @@ import { classifyUnmatchedMessage, looksLikeAnswerTo, draftDoubtReply, draftSmal
 import { isMentorV2 } from '@/lib/ai/config';
 import { buildStudentDossier } from '@/lib/ai/dossier';
 import { runMentorTurn, type HandoffFlow, type MentorTools } from '@/lib/ai/mentor';
+import { languageInstruction, resolveReplyLanguage } from '@/lib/ai/language';
 import type { KnownIntentId } from '@/lib/data/chatIntent';
 import {
   EXAM_NAME_PROMPT,
@@ -1507,7 +1508,8 @@ export async function sendChatMessage(
   const getStudentCtx = async (): Promise<StudentContext> => {
     if (!isMentorV2()) return studentCtx;
     if (dossier === undefined) dossier = await buildStudentDossier(user);
-    return dossier ? { ...studentCtx, dossier } : studentCtx;
+    const languageNote = languageInstruction(resolveReplyLanguage(trimmed, recentForAi));
+    return dossier ? { ...studentCtx, dossier, languageNote } : { ...studentCtx, languageNote };
   };
   let reply: string[];
   let suggestions: string[] = defaultSuggestions(!!user.targetExam);

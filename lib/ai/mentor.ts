@@ -1,6 +1,7 @@
 import { createChatCompletion, createChatMessage, type ApiMessage, type ToolDefinition } from '@/lib/ai/openai';
 import { MENTOR_PERSONA } from '@/lib/ai/persona';
 import { getMentorModel } from '@/lib/ai/config';
+import { languageInstruction, languageLabel, resolveReplyLanguage, type ReplyLanguage } from '@/lib/ai/language';
 import { PRICE_LIKE_PATTERN, type ChatTurn } from '@/lib/data/chatIntent';
 
 /**
@@ -165,7 +166,8 @@ const MAX_CHIP_LENGTH = 40;
 const REPEAT_SIMILARITY = 0.75;
 
 function tokens(text: string): Set<string> {
-  return new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  // \p{M}: Devanagari vowel signs are combining marks — without them a Hindi word splits into pieces.
+  return new Set(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []);
 }
 
 /** Word-overlap (Jaccard) check — cheap, no embeddings — for "this reply says the same thing an
@@ -201,9 +203,9 @@ function splitChips(raw: string): { body: string; chips: string[] } {
  * (English chips under a Hinglish chat, chips for things the app can't do). This call has one
  * job, so it follows it: chips that follow the conversation, in the student's own language, and
  * only for things the mentor can actually do. */
-async function suggestChips(studentMessage: string, reply: string): Promise<string[]> {
+async function suggestChips(studentMessage: string, reply: string, language: ReplyLanguage | null): Promise<string[]> {
   const out = await createChatCompletion({
-    maxTokens: 80,
+    maxTokens: language === 'HINDI' ? 200 : 80,
     temperature: 0.5,
     timeoutMs: 6000,
     messages: [
@@ -212,9 +214,9 @@ async function suggestChips(studentMessage: string, reply: string): Promise<stri
         content:
           'In an exam-prep chat app, a student sent a message and their mentor replied. Write 2 or 3 short quick-reply ' +
           'buttons the student might tap NEXT (max 5 words each), worded exactly the way the student would say them.\n' +
-          "LANGUAGE: use the same language and script as the student's message. If it is Hinglish (Hindi in Roman " +
-          'letters), the buttons must be Hinglish too, e.g. "Haan, test dete hain", "Mera plan dikhao", "Aur tips batao". ' +
-          'Never switch to English buttons for a Hinglish chat.\n' +
+          `LANGUAGE: write the buttons in ${languageLabel(language)}. For Hinglish they would look like ` +
+          '"Haan, test dete hain", "Mera plan dikhao", "Aur tips batao"; for English "Yes, take the test", "Show my plan". ' +
+          'Never switch to a different language than the student is using.\n' +
           'ONLY suggest things the mentor can really do: see their progress or weak subjects, take a practice test ' +
           '(optionally on a named subject), see or build their study plan, review their mistakes, get a study tip, ' +
           'learn about courses or faculty, talk to a counsellor or faculty member. Do not invent features such as test ' +
@@ -265,7 +267,14 @@ export interface MentorTurnInput {
 }
 
 export async function runMentorTurn({ dossier, text, history, tools }: MentorTurnInput): Promise<MentorTurnResult | null> {
-  const system = [MENTOR_PERSONA, dossier || 'You do not have any profile details for this student yet.', TURN_RULES].join('\n\n');
+  // The language is decided here, not left to the model: stated last in the prompt so it outranks
+  // the general "mirror the student" guidance, and re-stated on the retry below.
+  const language = resolveReplyLanguage(text, history);
+  const system = [MENTOR_PERSONA, dossier || 'You do not have any profile details for this student yet.', TURN_RULES, languageInstruction(language)]
+    .filter(Boolean)
+    .join('\n\n');
+  // Devanagari costs several times more tokens per word than Roman script.
+  const replyTokens = language === 'HINDI' ? 900 : 400;
   const messages: ApiMessage[] = [
     { role: 'system', content: system },
     ...history.map((t): ApiMessage => ({ role: t.role, content: t.content.slice(0, 600) })),
@@ -281,7 +290,7 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
     // After the last tool round, withhold the tools so the model has to write its answer.
     const result = await createChatMessage({
       messages,
-      maxTokens: 400,
+      maxTokens: replyTokens,
       temperature: 0.6,
       model: getMentorModel(),
       tools: round < MAX_TOOL_ROUNDS ? TOOL_DEFINITIONS : undefined,
@@ -341,7 +350,7 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
             'Rewrite it so it moves the conversation forward — new angle, a more specific question, or the next step — without repeating earlier wording.',
         },
       ],
-      maxTokens: 400,
+      maxTokens: replyTokens,
       temperature: 0.9,
       model: getMentorModel(),
     });
@@ -356,7 +365,7 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
 
   // A stray CHIPS line from the model is still stripped above, but the buttons shown always come
   // from the dedicated call, so they stay in the student's language and within what the app can do.
-  const suggested = await suggestChips(text, body);
+  const suggested = await suggestChips(text, body, language);
   if (suggested.length > 0) chips = suggested;
 
   const bubbles = toBubbles(body);
