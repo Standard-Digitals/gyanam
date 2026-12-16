@@ -1,4 +1,4 @@
-import { createChatMessage, type ApiMessage, type ToolDefinition } from '@/lib/ai/openai';
+import { createChatCompletion, createChatMessage, type ApiMessage, type ToolDefinition } from '@/lib/ai/openai';
 import { MENTOR_PERSONA } from '@/lib/ai/persona';
 import { PRICE_LIKE_PATTERN, type ChatTurn } from '@/lib/data/chatIntent';
 
@@ -131,6 +131,7 @@ const TURN_RULES = [
   '- Doubts: give a short hint or the approach you are sure of, so the student can try it themselves. Do not teach a whole chapter, and do not state facts (current affairs, dates, syllabus details) you are not certain of. Call escalate_to_faculty only when a teacher is clearly needed, then tell the student faculty will reply.',
   '- Plans, courses, enrolment, counsellor: use start_guided_flow — do not try to run those conversations yourself.',
   '- If the student just asked something vague or is low on motivation, ask one good question instead of listing options.',
+  '- Be useful even when you have no data. If they name a weak subject but have no test results yet, do not only tell them to take a test: give ONE concrete first step they can start today (for example a specific 15-minute routine for that subject), then suggest a short practice test so you can see where they actually stand.',
   '- Keep it to 1-3 short sentences (a couple of short paragraphs at most when you genuinely need them).',
   '- On the LAST line of your reply, write exactly: CHIPS: option one | option two | option three — 2 or 3 short things (max 5 words each) the student might plausibly tap next, written the way the student would say them, in their language. Never put chips anywhere else.',
 ].join('\n');
@@ -160,15 +161,46 @@ export function isRepeat(reply: string, previous: string[]): boolean {
   });
 }
 
-function splitChips(raw: string): { body: string; chips: string[] } {
-  const match = raw.match(/\n?[ \t]*CHIPS:[ \t]*(.+)\s*$/i);
-  if (!match) return { body: raw.trim(), chips: [] };
-  const chips = match[1]
-    .split('|')
-    .map((c) => c.trim().replace(/^["'`]+|["'`]+$/g, ''))
+function cleanChips(items: unknown[]): string[] {
+  return items
+    .map((c) => String(c).trim().replace(/^[\s"'`*_\-•]+|[\s"'`*_]+$/g, ''))
     .filter((c) => c.length > 0 && c.length <= MAX_CHIP_LENGTH)
     .slice(0, MAX_CHIPS);
-  return { body: raw.slice(0, match.index).trim(), chips };
+}
+
+/** Tolerant of how a small model actually formats this: "CHIPS:", "**Chips:**", "chips :", etc. */
+function splitChips(raw: string): { body: string; chips: string[] } {
+  const match = raw.match(/(?:^|\n)[ \t>*_#-]*chips[ \t*_]*:[ \t*_]*(.+)\s*$/i);
+  if (!match) return { body: raw.trim(), chips: [] };
+  return { body: raw.slice(0, match.index).trim(), chips: cleanChips(match[1].split('|')) };
+}
+
+/** Safety net for when the model skipped the CHIPS line: a tiny dedicated call, so the quick-reply
+ * chips still follow the actual conversation instead of falling back to the same fixed list. */
+async function suggestChips(studentMessage: string, reply: string): Promise<string[]> {
+  const out = await createChatCompletion({
+    maxTokens: 70,
+    temperature: 0.5,
+    timeoutMs: 6000,
+    messages: [
+      {
+        role: 'system',
+        content:
+          'In an exam-prep chat app, a student sent a message and their mentor replied. Write 2 or 3 short things the ' +
+          'student might plausibly tap next (max 5 words each), worded the way the student would say them, in the ' +
+          "same language and script as the student's message (e.g. Hinglish in Roman letters). Reply with ONLY a JSON " +
+          'array of strings.',
+      },
+      { role: 'user', content: `Student: ${studentMessage.slice(0, 300)}\nMentor: ${reply.slice(0, 500)}` },
+    ],
+  });
+  if (!out) return [];
+  try {
+    const parsed = JSON.parse(out.replace(/```json|```/g, '').trim());
+    return Array.isArray(parsed) ? cleanChips(parsed) : [];
+  } catch {
+    return [];
+  }
 }
 
 function toBubbles(body: string): string[] {
@@ -273,6 +305,8 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
       }
     }
   }
+
+  if (chips.length === 0) chips = await suggestChips(text, body);
 
   const bubbles = toBubbles(body);
   if (bubbles.length === 0) return null;
