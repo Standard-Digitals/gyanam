@@ -115,7 +115,7 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     function: {
       name: 'escalate_to_faculty',
       description:
-        'Sends a subject doubt to a human faculty member, who will reply later. Use ONLY when the student clearly needs a teacher: they asked for one, or the doubt needs a real explanation you cannot responsibly give. Never for small talk, motivation, planning or study-habit questions.',
+        'Sends a subject doubt to a human faculty member, who will reply later. Use ONLY when the student clearly needs a teacher: they asked for one, or the doubt needs a real explanation you cannot responsibly give. Never for small talk, motivation, planning or study-habit questions. The `question` MUST contain the actual question text the student gave (what they asked, with any numbers or steps); if you do not have it yet, ask the student for it first instead of calling this.',
       parameters: {
         type: 'object',
         properties: {
@@ -148,6 +148,7 @@ const TURN_RULES = [
   '- Look at what the student said and answer THAT. If it needs real data about them or the institute, call the matching tool first and answer from its result — never guess scores, weak subjects, tests or batch details.',
   '- Prices and fees may only come from get_course_info. If you have not called it this turn, do not mention any amount.',
   '- Doubts: give a short hint or the approach you are sure of, so the student can try it themselves. Do not teach a whole chapter, and do not state facts (current affairs, dates, syllabus details) you are not certain of. Call escalate_to_faculty only when a teacher is clearly needed, then tell the student faculty will reply.',
+  '- Before you call escalate_to_faculty you must HAVE the actual question. If the student only says they do not understand "a ratio question" or "a topic" without giving the question itself, do not escalate yet: ask them to type or paste the exact question (and what they tried, if anything), and only escalate once you have it. A faculty member cannot answer "I do not understand a question".',
   '- Plans, courses, enrolment, counsellor: use start_guided_flow — do not try to run those conversations yourself.',
   '- If the student just asked something vague or is low on motivation, ask one good question instead of listing options.',
   '- NEVER ask the student for information you already have — their scores, how many tests they took, their exam, their weak subject. Use it. When they say they want to discuss their results or progress, call get_progress_summary and discuss THOSE numbers right away: say honestly what they mean (for example, accuracy this low usually points to gaps in the basic concepts, not carelessness), name the one thing to fix first, and give a concrete next step. Do not ask "how did your test go?" when you can see how it went. If only one subject has measured data, say that, and say the other subjects are not measured yet.',
