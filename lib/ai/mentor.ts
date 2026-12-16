@@ -154,6 +154,7 @@ const TURN_RULES = [
   '- Be useful even when you have no data. When a student says they are weak in a subject or asks what to do, ALWAYS give ONE concrete first step they can start today (a specific 15-minute routine for that subject, a type of question to practise, a habit for reviewing mistakes) BEFORE anything else. Only then, if there is no test data yet, suggest a short practice test so you can see where they really stand. A reply that only says "take a test" or only asks a question is not good enough. Shape of a good reply (do not copy the wording): "Chalo Reasoning se shuru karte hain — roz 15 minute ek hi type ke sawal (jaise series) lagakar dekhiye aur har galti ka pattern note kijiye. Abhi koi test nahi diya, to ek chhota practice test dekhte hain ki aap kahan atakte hain. Kaisa lagta hai?"',
   '- Keep it to 1-3 short sentences (a couple of short paragraphs at most when you genuinely need them).',
   '- NEVER promise to do something "later" or "in a while" ("main dekh leta hoon", "thodi der mein feedback deta hoon") — you have no later. Either do it right now with a tool, or say plainly what you cannot do. When the student says they submitted or finished a test, call get_latest_test_result and give the feedback in the SAME reply: the score and accuracy in plain words, the one thing that stands out (skipped questions, time, a pattern in what they got wrong), and one concrete next step such as reviewing the wrong questions in the My Mistakes tab. Do not ask how the test felt before you have said what the result was.',
+  '- Broad strategy questions ("how should I prepare", "how do I crack this exam"): do NOT dump a generic multi-point plan or an article. Give one or two sentences of direction grounded in THIS student\'s data (their weak subject, their scores, the time left), then offer to build their personal plan together. Never write numbered or bulleted lists, bold text, or headings — this is a chat message, not a document.',
   '- Keep the conversation moving. When the student says yes, okay or "I am ready", do NOT repeat advice you already gave and do NOT wrap up with encouragement. Take the next concrete step: offer the practice test on that subject, tell them exactly what to do right now and ask them to come back and tell you how it went, or move on to the next thing they need. Never end a turn with only "all the best" or "feel free to ask".',
   '- Do not write quick-reply buttons or a CHIPS line; the app adds those separately.',
 ].join('\n');
@@ -164,6 +165,7 @@ const MAX_BUBBLES = 3;
 const MAX_CHIPS = 3;
 const MAX_CHIP_LENGTH = 40;
 const REPEAT_SIMILARITY = 0.75;
+const MAX_REPLY_WORDS = 90;
 
 function tokens(text: string): Set<string> {
   // \p{M}: Devanagari vowel signs are combining marks — without them a Hindi word splits into pieces.
@@ -192,6 +194,22 @@ function cleanChips(items: unknown[]): string[] {
 }
 
 /** Tolerant of how a small model actually formats this: "CHIPS:", "**Chips:**", "chips :", etc. */
+/** Markdown the model writes despite being told not to: **bold**, __bold__, # headings, backticks. */
+export function stripMarkdown(text: string): string {
+  return text
+    .replace(/\*\*([\s\S]+?)\*\*/g, '$1')
+    .replace(/__([\s\S]+?)__/g, '$1')
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/`+/g, '');
+}
+
+/** A reply that has grown into a document: long, or laid out as a list. A mentor's text isn't. */
+export function isTooLong(body: string): boolean {
+  const words = body.trim().split(/\s+/).filter(Boolean).length;
+  const listLines = (body.match(/^[ \t]*(?:\d+[.)]|[-*•])[ \t]+/gm) ?? []).length;
+  return words > MAX_REPLY_WORDS || listLines >= 2;
+}
+
 function splitChips(raw: string): { body: string; chips: string[] } {
   const match = raw.match(/(?:^|\n)[ \t>*_#-]*chips[ \t*_]*:[ \t*_]*(.+)\s*$/i);
   if (!match) return { body: raw.trim(), chips: [] };
@@ -346,6 +364,11 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
       'That draft says nearly the same thing you already said earlier in this conversation. Rewrite it so it moves the conversation forward — new angle, a more specific question, or the next step — without repeating earlier wording.'
     );
   }
+  if (isTooLong(body)) {
+    problems.push(
+      'That draft is too long or reads like a document. Reply the way a mentor texts: at most 3 short sentences, no numbered or bulleted list, no bold or headings — just the single most useful point for THIS student and one question.'
+    );
+  }
   if (leaksOtherLanguage(language, body)) {
     problems.push(`That draft is not fully in the required language. ${languageInstruction(language)} Rewrite it so every word follows that.`);
   }
@@ -374,7 +397,8 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
   const suggested = await suggestChips(text, body, language);
   if (suggested.length > 0) chips = suggested;
 
-  const bubbles = toBubbles(body);
+  // The chat widget shows text as-is, so markdown the model writes anyway would appear as raw ** and #.
+  const bubbles = toBubbles(stripMarkdown(body));
   if (bubbles.length === 0) return null;
   return { kind: 'reply', messages: bubbles, suggestions: chips };
 }
