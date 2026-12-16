@@ -1412,7 +1412,10 @@ function buildMentorTools(user: { id: string; name: string | null; phone: string
         suppliedPrice: true,
         text:
           `Recommended course: ${course.title}. Price: ₹${course.discountPrice} right now (usually ₹${course.originalPrice}). ` +
-          `Why it fits: ${course.reasons.join(' ')} The student can enroll from the My Plan tab, or ask for a counsellor.` +
+          `Why it fits: ${course.reasons.join(' ')} The student can enroll from the My Plan tab, or ask for a counsellor. ` +
+          `When you answer, ALWAYS name the course ("${course.title}") together with its price — the student may not know which course you mean — ` +
+          'and finish with the next step (enrolling from the My Plan tab, or talking to a counsellor) instead of asking "anything else?". ' +
+          'Do not say they are "studying" this course unless the note below says they are enrolled.' +
           (enrolled ? ' NOTE: this student is already enrolled in a course.' : ''),
       };
     },
