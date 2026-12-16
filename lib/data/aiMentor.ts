@@ -1266,9 +1266,10 @@ async function createDoubtTicket(name: string, phone: string, email: string | nu
 const DOUBT_CATEGORY = 'Doubt (AI Mentor)';
 const DECISION_CATEGORY = 'Decision (AI Mentor)';
 
-/** How soon the student is told a faculty member will reply. A placeholder until the CEO confirms
- * the real turnaround — change it here and the mentor's wording follows. */
-const FACULTY_REPLY_SLA = 'within about 24 hours';
+/** How soon the student is told a faculty member will reply — confirmed by the CEO: 2 to 3 hours,
+ * or as per faculty availability. Worded as "usually" because it depends on who is free. Change it
+ * here and the mentor's wording follows. */
+const FACULTY_REPLY_SLA = 'usually within 2 to 3 hours, depending on faculty availability';
 
 const COUNSELLOR_LEAD_DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -1509,7 +1510,7 @@ function buildMentorTools(user: {
       return {
         text:
           `Sent to ${isDecision ? 'the counselling team' : 'faculty'} as ticket ${ticket}. Tell the student ${isDecision ? 'a counsellor' : 'a faculty member'} will reply ${FACULTY_REPLY_SLA}, ` +
-          'mention the ticket number, and say the reply will appear right here in this chat. Do not promise an exact time.',
+          'mention the ticket number, and say the reply will appear right here in this chat. Give the time only as that "usually" range, never as a guarantee.',
       };
     },
 
