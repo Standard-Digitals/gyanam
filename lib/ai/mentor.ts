@@ -70,7 +70,13 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
       name: 'get_open_test',
       description:
         'Finds a practice quiz or mock test the student has not attempted yet and says where to take it. Call this ONLY when the student explicitly asks for a test, quiz or mock to take now. Do NOT call it just to suggest practice, and do not use it to answer a question about a weak subject — the test it finds may be on a different subject.',
-      parameters: noParams,
+      parameters: {
+        type: 'object',
+        properties: {
+          subject: { type: 'string', description: 'The subject the student wants to practise (e.g. "Reasoning", "Quantitative Aptitude", "English"). Always pass it when the student has named one.' },
+        },
+        additionalProperties: false,
+      },
     },
   },
   {
@@ -133,6 +139,7 @@ const TURN_RULES = [
   '- Doubts: give a short hint or the approach you are sure of, so the student can try it themselves. Do not teach a whole chapter, and do not state facts (current affairs, dates, syllabus details) you are not certain of. Call escalate_to_faculty only when a teacher is clearly needed, then tell the student faculty will reply.',
   '- Plans, courses, enrolment, counsellor: use start_guided_flow — do not try to run those conversations yourself.',
   '- If the student just asked something vague or is low on motivation, ask one good question instead of listing options.',
+  '- NEVER ask the student for information you already have — their scores, how many tests they took, their exam, their weak subject. Use it. When they say they want to discuss their results or progress, call get_progress_summary and discuss THOSE numbers right away: say honestly what they mean (for example, accuracy this low usually points to gaps in the basic concepts, not carelessness), name the one thing to fix first, and give a concrete next step. Do not ask "how did your test go?" when you can see how it went. If only one subject has measured data, say that, and say the other subjects are not measured yet.',
   '- Be useful even when you have no data. When a student says they are weak in a subject or asks what to do, ALWAYS give ONE concrete first step they can start today (a specific 15-minute routine for that subject, a type of question to practise, a habit for reviewing mistakes) BEFORE anything else. Only then, if there is no test data yet, suggest a short practice test so you can see where they really stand. A reply that only says "take a test" or only asks a question is not good enough. Shape of a good reply (do not copy the wording): "Chalo Reasoning se shuru karte hain — roz 15 minute ek hi type ke sawal (jaise series) lagakar dekhiye aur har galti ka pattern note kijiye. Abhi koi test nahi diya, to ek chhota practice test dekhte hain ki aap kahan atakte hain. Kaisa lagta hai?"',
   '- Keep it to 1-3 short sentences (a couple of short paragraphs at most when you genuinely need them).',
   '- On the LAST line of your reply, write exactly: CHIPS: option one | option two | option three — 2 or 3 short things (max 5 words each) the student might plausibly tap next, written the way the student would say them, in their language. Never put chips anywhere else.',

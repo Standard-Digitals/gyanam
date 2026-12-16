@@ -1116,14 +1116,15 @@ export async function completeOnboardingForm(userId: string, targetExam: string,
 export async function findAnyOpenTest(
   userId: string,
   courseIds: string[],
-  targetExam: string | null
-): Promise<{ kind: 'quiz' | 'mock'; id: string; title: string } | null> {
+  targetExam: string | null,
+  preferredSubject?: string
+): Promise<{ kind: 'quiz' | 'mock'; id: string; title: string; subject?: string } | null> {
   const category = matchExamCategory(targetExam);
   const [quizzes, mockTests, quizAttempts, mockAttempts] = await Promise.all([
     prisma.quiz.findMany({
       where: { OR: [{ courseId: { in: courseIds } }, { courseId: null }] },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, title: true, examCategory: true },
+      select: { id: true, title: true, examCategory: true, subject: true },
     }),
     prisma.mockTest.findMany({
       where: { status: 'ACTIVE' },
@@ -1138,9 +1139,24 @@ export async function findAnyOpenTest(
   const openQuizzes = quizzes.filter((q) => !attemptedQuizIds.has(q.id));
   const openMocks = mockTests.filter((m) => !attemptedMockIds.has(m.id));
 
+  // A subject the student explicitly asked to practise wins over everything else: an open quiz on
+  // that subject, else (for the subjects safe to AI-generate) a fresh one on it — never a quiz on
+  // some other subject just because it happened to be open.
+  if (preferredSubject) {
+    const wanted = preferredSubject.toLowerCase();
+    const onSubject = openQuizzes.filter((q) => q.subject && q.subject.toLowerCase().includes(wanted));
+    const pick = (category ? onSubject.find((q) => q.examCategory.includes(category)) : undefined) ?? onSubject[0];
+    if (pick) return { kind: 'quiz', id: pick.id, title: pick.title, subject: pick.subject };
+    const safeSubject = normalizePracticeSubject(preferredSubject);
+    if (safeSubject) {
+      const generated = await buildAiPracticeQuiz(userId, targetExam, safeSubject);
+      if (generated) return { kind: 'quiz', id: generated.id, title: generated.title, subject: safeSubject };
+    }
+  }
+
   const matchedQuiz = category ? openQuizzes.find((q) => q.examCategory.includes(category)) : undefined;
   const openQuiz = matchedQuiz ?? openQuizzes[0];
-  if (openQuiz) return { kind: 'quiz', id: openQuiz.id, title: openQuiz.title };
+  if (openQuiz) return { kind: 'quiz', id: openQuiz.id, title: openQuiz.title, subject: openQuiz.subject };
 
   const matchedMock = category ? openMocks.find((m) => m.examCategory === category) : undefined;
   const openMock = matchedMock ?? openMocks[0];
@@ -1158,15 +1174,26 @@ export async function findAnyOpenTest(
 
 const AI_QUIZ_TITLE_PREFIX = 'AI Practice Quiz';
 
+/** Maps however a subject was phrased ("reasoning", "maths", "English grammar") to one of the
+ * subjects an AI-generated quiz is allowed to cover, or null for anything else (GK, current
+ * affairs...), where a generated question could mislead a student. */
+function normalizePracticeSubject(raw: string): (typeof AI_QUIZ_SAFE_SUBJECTS)[number] | null {
+  const s = raw.toLowerCase();
+  if (s.includes('reason')) return 'Reasoning';
+  if (s.includes('quant') || s.includes('math') || s.includes('aptitude')) return 'Quantitative Aptitude';
+  if (s.includes('english')) return 'English';
+  return null;
+}
+
 /** Reuses an already-generated, not-yet-attempted-by-this-student AI quiz from today instead of
  * generating a fresh one on every "nothing open" check — once created it's a normal courseId:null
  * Quiz row, so it's found by the regular query above for every other student too until each of
  * them attempts it, keeping OpenAI calls and quiz-bank growth naturally bounded. */
-async function buildAiPracticeQuiz(userId: string, targetExam: string | null): Promise<{ id: string; title: string } | null> {
+async function buildAiPracticeQuiz(userId: string, targetExam: string | null, forSubject?: string): Promise<{ id: string; title: string } | null> {
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
   const recent = await prisma.quiz.findMany({
-    where: { title: { startsWith: AI_QUIZ_TITLE_PREFIX }, courseId: null, createdAt: { gte: todayStart } },
+    where: { title: { startsWith: forSubject ? `${AI_QUIZ_TITLE_PREFIX} — ${forSubject}` : AI_QUIZ_TITLE_PREFIX }, courseId: null, createdAt: { gte: todayStart } },
     orderBy: { createdAt: 'desc' },
     select: { id: true, title: true },
   });
@@ -1179,7 +1206,7 @@ async function buildAiPracticeQuiz(userId: string, targetExam: string | null): P
 
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { weakSubject: true } });
   const safeSubjects: readonly string[] = AI_QUIZ_SAFE_SUBJECTS;
-  const subject = user?.weakSubject && safeSubjects.includes(user.weakSubject) ? user.weakSubject : AI_QUIZ_SAFE_SUBJECTS[dayIndex() % AI_QUIZ_SAFE_SUBJECTS.length];
+  const subject = forSubject ?? (user?.weakSubject && safeSubjects.includes(user.weakSubject) ? user.weakSubject : AI_QUIZ_SAFE_SUBJECTS[dayIndex() % AI_QUIZ_SAFE_SUBJECTS.length]);
 
   const generated = await generateAiPracticeQuiz(subject, targetExam);
   if (!generated) return null;
@@ -1287,8 +1314,10 @@ function buildMentorTools(user: { id: string; name: string | null; phone: string
       return {
         text:
           `${basic.totalAttempts} test attempt(s), ${basic.avgAccuracy}% average accuracy.` +
-          (basic.bestSubject ? ` Strongest subject: ${basic.bestSubject.subject} (${basic.bestSubject.avgAccuracy}%).` : '') +
-          (basic.weakestSubject ? ` Weakest: ${basic.weakestSubject.subject} (${basic.weakestSubject.avgAccuracy}%).` : '') +
+          (basic.bestSubject && basic.weakestSubject && basic.bestSubject.subject === basic.weakestSubject.subject
+            ? ` Only one subject has measured data so far: ${basic.bestSubject.subject} (${basic.bestSubject.avgAccuracy}%) — do not call it both strongest and weakest; say the other subjects are not measured yet.`
+            : (basic.bestSubject ? ` Strongest subject: ${basic.bestSubject.subject} (${basic.bestSubject.avgAccuracy}%).` : '') +
+              (basic.weakestSubject ? ` Weakest: ${basic.weakestSubject.subject} (${basic.weakestSubject.avgAccuracy}%).` : '')) +
           ' They are not enrolled in a course, so there is no comparison with a batch.',
       };
     },
@@ -1317,13 +1346,17 @@ function buildMentorTools(user: { id: string; name: string | null; phone: string
       return { text: lines.join(' ') };
     },
 
-    get_open_test: async () => {
+    get_open_test: async (args) => {
+      const subject = String(args.subject ?? '').trim().slice(0, 60) || undefined;
       const enrollments = await prisma.enrollment.findMany({ where: { userId: user.id, status: 'ACTIVE' }, select: { courseId: true } });
-      const open = await findAnyOpenTest(user.id, enrollments.map((e) => e.courseId), user.targetExam);
+      const open = await findAnyOpenTest(user.id, enrollments.map((e) => e.courseId), user.targetExam, subject);
+      if (!open) return { text: 'Nothing unattempted is open right now; new tests are added often.' };
+      const mismatch = subject && open.subject && !open.subject.toLowerCase().includes(subject.toLowerCase());
       return {
-        text: open
-          ? `"${open.title}" (${open.kind === 'mock' ? 'mock test' : 'quiz'}) is open and not yet attempted. The student can take it right here in the Test tab at the top of this chat.`
-          : 'Nothing unattempted is open right now; new tests are added often.',
+        text:
+          `"${open.title}" (${open.kind === 'mock' ? 'mock test' : 'quiz'}${open.subject ? `, subject: ${open.subject}` : ''}) is open and not yet attempted. ` +
+          'The student can take it right here in the Test tab at the top of this chat.' +
+          (mismatch ? ` NOTE: this is NOT on ${subject}, which is what they asked for — say so honestly rather than presenting it as a ${subject} test.` : ''),
       };
     },
 
