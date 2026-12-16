@@ -1481,7 +1481,7 @@ function buildMentorTools(user: {
         suppliedPrice: true,
         text:
           'Answers approved by faculty/counsellors for similar questions (most relevant first). If one actually answers what the student asked, ' +
-          'base your reply on it, in the student\'s language, and say it is what the faculty/team has confirmed. If none really fits their situation, ' +
+          'base your reply on it, in the student\'s language, and say it is what the Gyanam team has confirmed — say "team" (in the student\'s language), never name faculty or a person, since you cannot know who wrote it. If none really fits their situation, ' +
           'do not force it:\n' +
           matches.map((m, i) => `${i + 1}. [${m.kind}${m.subject ? `, ${m.subject}` : ''}] Q: ${m.question}\n   A: ${m.answer}`).join('\n'),
       };
