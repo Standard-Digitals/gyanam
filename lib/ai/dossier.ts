@@ -50,7 +50,7 @@ export async function buildStudentDossier(user: DossierUser): Promise<string> {
       getSubjectStrength(user.id, user.targetExam),
       prisma.questionMistake.count({ where: { userId: user.id, reviewedAt: null } }),
       prisma.supportTicket.findMany({
-        where: { userId: user.id, category: { startsWith: 'Doubt' } },
+        where: { userId: user.id, category: { in: ['Doubt (AI Mentor)', 'Decision (AI Mentor)'] } },
         orderBy: { createdAt: 'desc' },
         take: 5,
         select: { ticketNumber: true, subject: true, facultyReply: true, repliedAt: true },

@@ -122,3 +122,37 @@ export async function createChatMessage({ messages, maxTokens, temperature = 0.6
   if (!message) return null;
   return { content: message.content?.trim() || null, toolCalls: message.tool_calls ?? [] };
 }
+
+/** A vector for `text`, for "find the stored answer that means the same thing" lookups. Best-effort
+ * like everything here: null on a missing key, HTTP error or timeout (logged), and callers fall back
+ * to keyword matching. `OPENAI_EMBEDDING_MODEL` can swap the model. */
+export async function createEmbedding(text: string, timeoutMs = 8000): Promise<number[] | null> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    warnMissingKeyOnce();
+    return null;
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch('https://api.openai.com/v1/embeddings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      signal: controller.signal,
+      body: JSON.stringify({ model: process.env.OPENAI_EMBEDDING_MODEL?.trim() || 'text-embedding-3-small', input: text.slice(0, 4000) }),
+    });
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      console.error(`[mentor-ai] OpenAI embeddings HTTP ${res.status}: ${redactKeys(errBody.slice(0, 200))}`);
+      return null;
+    }
+    const data = await res.json();
+    const vector = data?.data?.[0]?.embedding;
+    return Array.isArray(vector) && vector.every((n: unknown) => typeof n === 'number') ? vector : null;
+  } catch (err) {
+    console.error(`[mentor-ai] OpenAI embeddings call failed: ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}

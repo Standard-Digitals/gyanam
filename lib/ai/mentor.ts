@@ -31,6 +31,7 @@ export type ToolName =
   | 'get_faculty'
   | 'get_new_batch'
   | 'get_centers'
+  | 'search_knowledge'
   | 'escalate_to_faculty'
   | 'start_guided_flow';
 
@@ -113,6 +114,20 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'search_knowledge',
+      description:
+        'Looks up answers that faculty or counsellors have already given or approved for similar questions. Call this FIRST for a study doubt, a question about batches, courses, fees or eligibility, or any specific question you are not sure of — before answering from your own knowledge and before escalating.',
+      parameters: {
+        type: 'object',
+        properties: { query: { type: 'string', description: "The student's question, restated as a short standalone question." } },
+        required: ['query'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'escalate_to_faculty',
       description:
         'Sends a subject doubt to a human faculty member, who will reply later. Use ONLY when the student clearly needs a teacher: they asked for one, or the doubt needs a real explanation you cannot responsibly give. Never for small talk, motivation, planning or study-habit questions. The `question` MUST contain the actual question text the student gave (what they asked, with any numbers or steps); if you do not have it yet, ask the student for it first instead of calling this.',
@@ -121,8 +136,13 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
         properties: {
           question: { type: 'string', description: "The student's doubt, restated clearly with any context the faculty needs." },
           subject: { type: 'string', description: 'The subject, if known.' },
+          type: {
+            type: 'string',
+            enum: ['subject_doubt', 'decision'],
+            description: 'subject_doubt: a study question for faculty. decision: a choice about the institute that depends on the situation of the student (which batch or course to join, fees, eligibility) — goes to the counselling team.',
+          },
         },
-        required: ['question'],
+        required: ['question', 'type'],
         additionalProperties: false,
       },
     },
@@ -147,6 +167,7 @@ const TURN_RULES = [
   'HOW TO ANSWER THIS TURN:',
   '- Look at what the student said and answer THAT. If it needs real data about them or the institute, call the matching tool first and answer from its result — never guess scores, weak subjects, tests or batch details.',
   '- Prices and fees may only come from get_course_info. If you have not called it this turn, do not mention any amount.',
+  '- HOW YOU HANDLE QUESTIONS, in this order. (1) For a study doubt, or any specific question about batches, courses, fees or eligibility, call search_knowledge first. If an approved answer really fits, use it and say it is what the faculty/team confirmed. (2) If there is none, answer at your own level ONLY what you can responsibly say: general guidance, a hint on approach, study habits. (3) If the question is a DECISION that depends on the situation of the student (which batch or course should I join, is this right for me, fees or eligibility) or a specific question you cannot verify, do NOT guess or decide for them: share any general framing you are sure of, then raise it with a human — escalate_to_faculty with type decision (counselling team) or subject_doubt (faculty) — once you have what they need to answer. Say who will reply and that the reply will come in this chat.',
   '- Doubts: give a short hint or the approach you are sure of, so the student can try it themselves. Do not teach a whole chapter, and do not state facts (current affairs, dates, syllabus details) you are not certain of. Call escalate_to_faculty only when a teacher is clearly needed, then tell the student faculty will reply.',
   '- Before you call escalate_to_faculty you must HAVE the actual question. If the student only says they do not understand "a ratio question" or "a topic" without giving the question itself, do not escalate yet: ask them to type or paste the exact question (and what they tried, if anything), and only escalate once you have it. A faculty member cannot answer "I do not understand a question".',
   '- Plans, courses, enrolment, counsellor: use start_guided_flow — do not try to run those conversations yourself.',

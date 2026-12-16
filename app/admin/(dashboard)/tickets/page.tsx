@@ -10,7 +10,7 @@ export default async function AdminTicketsPage() {
       <PageHeader
         title="Support Tickets"
         subtitle={(() => {
-          const awaiting = tickets.filter((t) => t.category.startsWith('Doubt') && !t.facultyReply).length;
+          const awaiting = tickets.filter((t) => (t.category.startsWith('Doubt') || t.category.startsWith('Decision')) && !t.facultyReply).length;
           return `${tickets.length} total${awaiting > 0 ? ` · ${awaiting} student doubt${awaiting === 1 ? '' : 's'} awaiting a reply` : ''}`;
         })()}
       />

@@ -3,6 +3,7 @@ import {
   Inbox,
   GraduationCap,
   LifeBuoy,
+  Lightbulb,
   ShoppingBag,
   CreditCard,
   BookOpen,
@@ -37,6 +38,7 @@ export const NAV_GROUPS = [
       { href: '/admin/leads', label: 'Leads Inbox', icon: Inbox },
       { href: '/admin/enrollments', label: 'Enrollments', icon: GraduationCap },
       { href: '/admin/tickets', label: 'Support Tickets', icon: LifeBuoy },
+      { href: '/admin/knowledge', label: 'Mentor Knowledge', icon: Lightbulb },
     ],
   },
   {

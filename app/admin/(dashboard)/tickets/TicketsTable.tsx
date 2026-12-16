@@ -122,7 +122,9 @@ export default function TicketsTable({ tickets: initialTickets }: { tickets: Tic
       setDrafts((d) => ({ ...d, [ticket.id]: { text: '', knowledge: draft.knowledge } }));
       setNotice((n) => ({
         ...n,
-        [ticket.id]: data.delivered ? 'Sent — the student will see it in their Gyanmitra chat.' : 'Saved, but this ticket is not linked to a student account, so it could not be delivered to a chat.',
+        [ticket.id]:
+          (data.delivered ? 'Sent — the student will see it in their Gyanmitra chat.' : 'Saved, but this ticket is not linked to a student account, so it could not be delivered to a chat.') +
+          (data.learned ? ' Added to the mentor’s knowledge — you can edit it under Knowledge.' : ''),
       }));
     } catch {
       setNotice((n) => ({ ...n, [ticket.id]: 'Network error — try again.' }));
@@ -202,7 +204,7 @@ export default function TicketsTable({ tickets: initialTickets }: { tickets: Tic
             </div>
             <p className="text-xs text-[#555555] bg-[#FFF5F5] p-3 rounded-xl border border-[#F3DCDD] whitespace-pre-line">{ticket.description}</p>
 
-            {ticket.category.startsWith('Doubt') && (
+            {(ticket.category.startsWith('Doubt') || ticket.category.startsWith('Decision')) && (
               <div className="space-y-2 pt-1">
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
                   {ticket.subject && <span className="px-2 py-0.5 rounded-full bg-[#F3EBEA] text-[#8A7A7B] font-bold">{ticket.subject}</span>}

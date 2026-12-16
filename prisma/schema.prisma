@@ -499,3 +499,23 @@ model Payment {
   @@index([userId])
   @@index([referenceId])
 }
+
+// Answers the mentor is allowed to reuse: written or approved by a human (faculty/counsellor) — either
+// ticked "add to knowledge" on a doubt/decision ticket, or typed straight into /admin/knowledge.
+// Looked up by meaning (embedding similarity) when a student asks something similar, so the same
+// question doesn't need a human twice. Holds no student identity — only the question and the answer.
+model KnowledgeEntry {
+  id             String   @id @default(cuid())
+  question       String
+  answer         String
+  subject        String?
+  kind           String   @default("doubt") // 'doubt' (a subject question) | 'decision' (which batch/course...) | 'faq' (typed in directly)
+  embedding      Float[]  @default([]) // of the question; empty if embedding failed — such entries are found by keyword overlap instead
+  active         Boolean  @default(true) // switched off = never used by the mentor, but kept
+  sourceTicketId String?  @unique
+  useCount       Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([active])
+}

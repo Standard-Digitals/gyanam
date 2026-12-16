@@ -9,6 +9,7 @@ import { isMentorV2 } from '@/lib/ai/config';
 import { buildStudentDossier } from '@/lib/ai/dossier';
 import { runMentorTurn, type HandoffFlow, type MentorTools } from '@/lib/ai/mentor';
 import { languageInstruction, resolveReplyLanguage } from '@/lib/ai/language';
+import { searchKnowledge } from '@/lib/ai/knowledge';
 import type { KnownIntentId } from '@/lib/data/chatIntent';
 import {
   EXAM_NAME_PROMPT,
@@ -1241,7 +1242,7 @@ async function buildAiPracticeQuiz(userId: string, targetExam: string | null, fo
 
 /** `userId` links the ticket to the student's account so a faculty reply can be delivered back into
  * their chat (see /api/admin/tickets/[id]/reply); `subject`, when known, helps route it. */
-async function createDoubtTicket(name: string, phone: string, email: string | null, text: string, userId?: string, subject?: string): Promise<string> {
+async function createDoubtTicket(name: string, phone: string, email: string | null, text: string, userId?: string, subject?: string, category: string = DOUBT_CATEGORY): Promise<string> {
   const ticketNumber = 'GY-TK-' + Math.floor(100000 + Math.random() * 900000);
   await prisma.supportTicket.create({
     data: {
@@ -1249,7 +1250,7 @@ async function createDoubtTicket(name: string, phone: string, email: string | nu
       studentName: name,
       phone,
       email: email || undefined,
-      category: 'Doubt (AI Mentor)',
+      category,
       urgency: 'Normal',
       description: text,
       userId: userId || undefined,
@@ -1258,6 +1259,12 @@ async function createDoubtTicket(name: string, phone: string, email: string | nu
   });
   return ticketNumber;
 }
+
+/** The two kinds of ticket the mentor raises for a human: a subject doubt for faculty, and a decision
+ * (which batch/course to join, and similar) for the counselling team. Both are answered from the admin
+ * Support Tickets page and delivered back into the student's chat. */
+const DOUBT_CATEGORY = 'Doubt (AI Mentor)';
+const DECISION_CATEGORY = 'Decision (AI Mentor)';
 
 /** How soon the student is told a faculty member will reply. A placeholder until the CEO confirms
  * the real turnaround — change it here and the mentor's wording follows. */
@@ -1315,7 +1322,19 @@ const CENTERS_TEXT = 'Gyanam centers: Chandigarh, Guwahati, New Delhi and Assam.
 
 /** The tools the AI mentor can call — each one is an existing, deterministic data function, so
  * every number and name in an AI reply comes from the database, not from the model's memory. */
-function buildMentorTools(user: { id: string; name: string | null; phone: string; email: string | null; targetExam: string | null }): MentorTools {
+function buildMentorTools(user: {
+  id: string;
+  name: string | null;
+  phone: string;
+  email: string | null;
+  targetExam: string | null;
+  examDate?: string | null;
+  qualification?: string | null;
+  marksPercentage?: string | null;
+  examStage?: string | null;
+  studyHoursPerDay?: string | null;
+  weakSubject?: string | null;
+}): MentorTools {
   const name = user.name || 'there';
   return {
     get_progress_summary: async () => {
@@ -1444,18 +1463,53 @@ function buildMentorTools(user: { id: string; name: string | null; phone: string
 
     get_centers: async () => ({ text: CENTERS_TEXT }),
 
+    search_knowledge: async (args) => {
+      const query = String(args.query ?? '').trim().slice(0, 500);
+      if (!query) return { text: 'No query was given.' };
+      const matches = await searchKnowledge(query);
+      if (matches.length === 0) {
+        return {
+          text:
+            'No approved answer for this in the knowledge base. Do NOT pretend one exists. Answer only what you can responsibly say at your own level ' +
+            '(general guidance, a hint on approach); if it is a decision about the institute (which batch or course to join, fees, eligibility) or a ' +
+            'specific question you cannot verify, do not guess — raise it with a human using escalate_to_faculty.',
+        };
+      }
+      return {
+        // These answers were written or approved by a human, so a figure inside one (a batch fee, say) is
+        // allowed to appear in the reply.
+        suppliedPrice: true,
+        text:
+          'Answers approved by faculty/counsellors for similar questions (most relevant first). If one actually answers what the student asked, ' +
+          'base your reply on it, in the student\'s language, and say it is what the faculty/team has confirmed. If none really fits their situation, ' +
+          'do not force it:\n' +
+          matches.map((m, i) => `${i + 1}. [${m.kind}${m.subject ? `, ${m.subject}` : ''}] Q: ${m.question}\n   A: ${m.answer}`).join('\n'),
+      };
+    },
+
     escalate_to_faculty: async (args) => {
       const question = String(args.question ?? '').trim().slice(0, 1000);
       const subject = String(args.subject ?? '').trim().slice(0, 60);
+      const isDecision = String(args.type ?? '') === 'decision';
       if (!question) return { text: 'No question was provided, so nothing was sent.' };
-      // Give the faculty member the context a teacher would ask for, so they don't have to start
-      // by asking the student their exam.
-      const description = `${subject ? `[${subject}] ` : ''}${question}${user.targetExam ? `\n\n(Student is preparing for: ${user.targetExam})` : ''}`;
-      const ticket = await createDoubtTicket(name, user.phone, user.email, description, user.id, subject || undefined);
+
+      // Give the human the context they would otherwise have to ask for. A teacher needs the exam; a
+      // counsellor deciding which batch fits needs the whole picture.
+      const profile = [
+        user.targetExam ? `preparing for ${user.targetExam}` : null,
+        user.examDate ? `exam date ${user.examDate}` : null,
+        isDecision && user.qualification ? `qualification ${user.qualification}` : null,
+        isDecision && user.marksPercentage ? `marks ${user.marksPercentage}` : null,
+        isDecision && user.examStage ? `stage: ${user.examStage}` : null,
+        isDecision && user.studyHoursPerDay ? `studies ${user.studyHoursPerDay}/day` : null,
+        isDecision && user.weakSubject ? `weak subject ${user.weakSubject}` : null,
+      ].filter(Boolean);
+      const description = `${subject ? `[${subject}] ` : ''}${question}${profile.length ? `\n\n(Student is preparing for: ${user.targetExam ?? 'not set'}${profile.length > 1 ? ` — ${profile.slice(user.targetExam ? 1 : 0).join('; ')}` : ''})` : ''}`;
+      const ticket = await createDoubtTicket(name, user.phone, user.email, description, user.id, subject || undefined, isDecision ? DECISION_CATEGORY : DOUBT_CATEGORY);
       return {
         text:
-          `Sent to faculty as ticket ${ticket}. Tell the student a faculty member will reply ${FACULTY_REPLY_SLA}, mention the ticket number, ` +
-          'and say the reply will appear right here in this chat. Do not promise an exact time.',
+          `Sent to ${isDecision ? 'the counselling team' : 'faculty'} as ticket ${ticket}. Tell the student ${isDecision ? 'a counsellor' : 'a faculty member'} will reply ${FACULTY_REPLY_SLA}, ` +
+          'mention the ticket number, and say the reply will appear right here in this chat. Do not promise an exact time.',
       };
     },
 

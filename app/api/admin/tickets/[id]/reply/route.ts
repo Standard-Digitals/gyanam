@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { questionFromTicketDescription, saveKnowledgeEntry } from '@/lib/ai/knowledge';
 
 const bodySchema = z.object({
   reply: z.string().trim().min(1, 'Write a reply first').max(4000, 'Reply is too long'),
@@ -27,6 +28,27 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     data: { facultyReply: reply, repliedAt: new Date(), status: 'RESOLVED', addToKnowledge: !!addToKnowledge },
   });
 
+  // 'Add to the mentor's knowledge': the human-approved answer becomes reusable (found again by
+  // meaning), minus anything that identifies this student. Unticking on a later reply switches the
+  // saved entry off. Never allowed to fail the reply itself — the student still gets their answer.
+  let learned = false;
+  try {
+    if (addToKnowledge) {
+      await saveKnowledgeEntry({
+        question: questionFromTicketDescription(ticket.description),
+        answer: reply,
+        subject: ticket.subject,
+        kind: ticket.category.startsWith('Decision') ? 'decision' : 'doubt',
+        sourceTicketId: ticket.id,
+      });
+      learned = true;
+    } else {
+      await prisma.knowledgeEntry.updateMany({ where: { sourceTicketId: ticket.id }, data: { active: false } });
+    }
+  } catch (err) {
+    console.error('[mentor-ai] could not save the reply to the knowledge base: ' + (err instanceof Error ? err.message : String(err)));
+  }
+
   let delivered = false;
   if (ticket.userId) {
     const student = await prisma.user.findUnique({ where: { id: ticket.userId }, select: { id: true } });
@@ -42,6 +64,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({
     success: true,
     delivered,
+    learned,
     ticket: {
       id: updated.id,
       status: updated.status,
