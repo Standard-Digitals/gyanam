@@ -24,6 +24,7 @@ export type HandoffFlow = 'STUDY_PLAN_SETUP' | 'SAVED_PLAN' | 'COURSE_GUIDANCE' 
 export type ToolName =
   | 'get_progress_summary'
   | 'get_weak_areas'
+  | 'get_latest_test_result'
   | 'get_open_test'
   | 'get_course_info'
   | 'get_faculty'
@@ -61,6 +62,15 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     function: {
       name: 'get_weak_areas',
       description: "The student's weakest and strongest subjects by measured accuracy, and which subjects their wrong answers are concentrated in. Call this when they ask what to improve, where they lose marks, or about a weak subject.",
+      parameters: noParams,
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_latest_test_result',
+      description:
+        'The result of the most recent quiz or mock test the student submitted: score, accuracy, correct/wrong/skipped counts, time taken, and a few of the questions they got wrong. Call this IMMEDIATELY when the student says they submitted, finished or completed a test ("submitted", "done", "ho gaya"), or asks how their last test went.',
       parameters: noParams,
     },
   },
@@ -142,6 +152,7 @@ const TURN_RULES = [
   '- NEVER ask the student for information you already have — their scores, how many tests they took, their exam, their weak subject. Use it. When they say they want to discuss their results or progress, call get_progress_summary and discuss THOSE numbers right away: say honestly what they mean (for example, accuracy this low usually points to gaps in the basic concepts, not carelessness), name the one thing to fix first, and give a concrete next step. Do not ask "how did your test go?" when you can see how it went. If only one subject has measured data, say that, and say the other subjects are not measured yet.',
   '- Be useful even when you have no data. When a student says they are weak in a subject or asks what to do, ALWAYS give ONE concrete first step they can start today (a specific 15-minute routine for that subject, a type of question to practise, a habit for reviewing mistakes) BEFORE anything else. Only then, if there is no test data yet, suggest a short practice test so you can see where they really stand. A reply that only says "take a test" or only asks a question is not good enough. Shape of a good reply (do not copy the wording): "Chalo Reasoning se shuru karte hain — roz 15 minute ek hi type ke sawal (jaise series) lagakar dekhiye aur har galti ka pattern note kijiye. Abhi koi test nahi diya, to ek chhota practice test dekhte hain ki aap kahan atakte hain. Kaisa lagta hai?"',
   '- Keep it to 1-3 short sentences (a couple of short paragraphs at most when you genuinely need them).',
+  '- NEVER promise to do something "later" or "in a while" ("main dekh leta hoon", "thodi der mein feedback deta hoon") — you have no later. Either do it right now with a tool, or say plainly what you cannot do. When the student says they submitted or finished a test, call get_latest_test_result and give the feedback in the SAME reply: the score and accuracy in plain words, the one thing that stands out (skipped questions, time, a pattern in what they got wrong), and one concrete next step such as reviewing the wrong questions in the My Mistakes tab. Do not ask how the test felt before you have said what the result was.',
   '- Keep the conversation moving. When the student says yes, okay or "I am ready", do NOT repeat advice you already gave and do NOT wrap up with encouragement. Take the next concrete step: offer the practice test on that subject, tell them exactly what to do right now and ask them to come back and tell you how it went, or move on to the next thing they need. Never end a turn with only "all the best" or "feel free to ask".',
   '- Do not write quick-reply buttons or a CHIPS line; the app adds those separately.',
 ].join('\n');

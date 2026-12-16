@@ -1346,6 +1346,47 @@ function buildMentorTools(user: { id: string; name: string | null; phone: string
       return { text: lines.join(' ') };
     },
 
+    get_latest_test_result: async () => {
+      const [quizAttempt, mockAttempt] = await Promise.all([
+        prisma.quizAttempt.findFirst({ where: { userId: user.id }, orderBy: { submittedAt: 'desc' } }),
+        prisma.mockTestAttempt.findFirst({ where: { userId: user.id }, orderBy: { submittedAt: 'desc' } }),
+      ]);
+      const latest =
+        quizAttempt && mockAttempt
+          ? quizAttempt.submittedAt >= mockAttempt.submittedAt
+            ? { kind: 'quiz' as const, attempt: quizAttempt, sourceId: quizAttempt.quizId }
+            : { kind: 'mock' as const, attempt: mockAttempt, sourceId: mockAttempt.mockTestId }
+          : quizAttempt
+            ? { kind: 'quiz' as const, attempt: quizAttempt, sourceId: quizAttempt.quizId }
+            : mockAttempt
+              ? { kind: 'mock' as const, attempt: mockAttempt, sourceId: mockAttempt.mockTestId }
+              : null;
+      if (!latest) return { text: 'The student has not submitted any quiz or mock test yet.' };
+
+      const [source, mistakes] = await Promise.all([
+        latest.kind === 'quiz'
+          ? prisma.quiz.findUnique({ where: { id: latest.sourceId }, select: { title: true, subject: true } })
+          : prisma.mockTest.findUnique({ where: { id: latest.sourceId }, select: { title: true } }),
+        prisma.questionMistake.findMany({
+          where: { userId: user.id, sourceId: latest.sourceId },
+          orderBy: { createdAt: 'desc' },
+          take: 4,
+          select: { subject: true, questionText: true, wasSkipped: true },
+        }),
+      ]);
+      const a = latest.attempt;
+      const minutesAgo = Math.max(0, Math.round((Date.now() - a.submittedAt.getTime()) / 60000));
+      const subject = latest.kind === 'quiz' && source && 'subject' in source ? source.subject : null;
+      const lines = [
+        `Latest submission: "${source?.title ?? 'a test'}" (${latest.kind === 'mock' ? 'mock test' : 'quiz'}${subject ? `, ${subject}` : ''}), submitted ${minutesAgo} minute(s) ago.`,
+        `Result: ${a.correctCount} correct, ${a.incorrectCount} wrong, ${a.unattemptedCount} skipped — accuracy ${a.accuracy}%, ${a.obtainedMarks} marks, took ${Math.round(a.timeTakenSec / 60)} minute(s).`,
+      ];
+      if (mistakes.length > 0) {
+        lines.push(`Some questions they missed: ${mistakes.map((m) => `${m.wasSkipped ? '[skipped] ' : ''}${m.subject}: "${m.questionText.slice(0, 90)}"`).join(' | ')}`);
+      }
+      return { text: lines.join(' ') };
+    },
+
     get_open_test: async (args) => {
       const subject = String(args.subject ?? '').trim().slice(0, 60) || undefined;
       const enrollments = await prisma.enrollment.findMany({ where: { userId: user.id, status: 'ACTIVE' }, select: { courseId: true } });
