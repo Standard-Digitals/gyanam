@@ -4,7 +4,7 @@ import { getSubjectStrength } from '@/lib/data/performance';
 import { getMyProgress, getBasicProgress } from '@/lib/data/myProgress';
 import { suggestExamPeriod } from '@/lib/data/examDateSuggestion';
 import { matchExamCategory } from '@/lib/data/examCategories';
-import { classifyUnmatchedMessage, looksLikeAnswerTo, draftDoubtReply, generateAiPracticeQuiz, AI_QUIZ_SAFE_SUBJECTS } from '@/lib/data/chatIntent';
+import { classifyUnmatchedMessage, looksLikeAnswerTo, draftDoubtReply, draftSmallTalkReply, generateAiPracticeQuiz, AI_QUIZ_SAFE_SUBJECTS } from '@/lib/data/chatIntent';
 import type { KnownIntentId } from '@/lib/data/chatIntent';
 import {
   EXAM_NAME_PROMPT,
@@ -1298,6 +1298,15 @@ export async function sendChatMessage(
   await prisma.aiMentorMessage.create({ data: { userId: user.id, role: 'user', content: trimmed } });
 
   const name = user.name || 'there';
+  // What the AI backstops get to know about this student, so a drafted reply can be about *them*
+  // instead of generic. Deliberately small — no scores/mistakes yet (that's the fuller dossier).
+  const studentCtx = {
+    name: user.name,
+    targetExam: user.targetExam,
+    examDate: user.examDate,
+    weakSubject: user.weakSubject,
+    studyHoursPerDay: user.studyHoursPerDay,
+  };
   let reply: string[];
   let suggestions: string[] = defaultSuggestions(!!user.targetExam);
 
@@ -1711,7 +1720,14 @@ export async function sendChatMessage(
     reply = ["I can't send reminders outside the app yet, but anything overdue will show up at the top of your Overview page — check back there."];
     suggestions = defaultSuggestions(!!user.targetExam);
   } else if (GREETING_PATTERN.test(trimmed)) {
-    reply = lastAssistant ? [`Welcome back, ${name}!`, 'How can I help you today?'] : [`Hi ${name}!`, 'How can I help you today?'];
+    // Same greeting for every student every time was one of the most visible "robotic" tells, so
+    // let the AI greet them; the fixed lines remain the fallback when it's unavailable.
+    const greeting = await draftSmallTalkReply(trimmed, studentCtx, recentForAi);
+    reply = greeting
+      ? [greeting]
+      : lastAssistant
+        ? [`Welcome back, ${name}!`, 'How can I help you today?']
+        : [`Hi ${name}!`, 'How can I help you today?'];
     suggestions = defaultSuggestions(!!user.targetExam);
   } else {
     // Best-effort OpenAI backstop before escalating to a human — recovers small talk and
@@ -1726,7 +1742,10 @@ export async function sendChatMessage(
       // The common case — exactly one thing detected — handled identically to before this file
       // gained multi-part support, so this path's behavior/wording is unchanged.
       if (classification.smallTalk) {
-        reply = [`Happy to help, ${name}! Let me know if you need your plan, a test, or anything else.`];
+        // A reply to what the student actually said; the old fixed line is only the fallback for
+        // when OpenAI is unavailable.
+        const chat = await draftSmallTalkReply(trimmed, studentCtx, recentForAi);
+        reply = [chat ?? `Happy to help, ${name}! Let me know if you need your plan, a test, or anything else.`];
         suggestions = defaultSuggestions(!!user.targetExam);
       } else if (classification.intents[0]) {
         const { label, chip } = KNOWN_INTENT_CHIP[classification.intents[0]];
@@ -1740,7 +1759,7 @@ export async function sendChatMessage(
         // ticket, only soften the wait.
         const [ticketNumber, drafted] = await Promise.all([
           createDoubtTicket(name, user.phone, user.email, trimmed),
-          draftDoubtReply(trimmed, user.targetExam, recentForAi),
+          draftDoubtReply(trimmed, studentCtx, recentForAi),
         ]);
         reply = drafted
           ? [drafted, `I've also flagged this for your faculty (ticket ${ticketNumber}) in case you need more specific detail.`]
@@ -1772,12 +1791,12 @@ export async function sendChatMessage(
       if (classification.hasDoubt) {
         const [ticketNumber, drafted] = await Promise.all([
           createDoubtTicket(name, user.phone, user.email, trimmed),
-          draftDoubtReply(trimmed, user.targetExam, recentForAi),
+          draftDoubtReply(trimmed, studentCtx, recentForAi),
         ]);
         if (drafted) replyParts.push(drafted);
         replyParts.push(`I've also flagged this for your faculty (ticket ${ticketNumber}) in case you need more specific detail.`);
       } else if (classification.smallTalk && replyParts.length === 0) {
-        replyParts.push(`Happy to help, ${name}!`);
+        replyParts.push((await draftSmallTalkReply(trimmed, studentCtx, recentForAi)) ?? `Happy to help, ${name}!`);
       }
 
       reply = replyParts.length > 0 ? replyParts : [`Happy to help, ${name}! Let me know if you need your plan, a test, or anything else.`];
