@@ -275,7 +275,7 @@ export function ChatWidget() {
                         <div key={m.id} className="flex justify-start">
                           <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-[#BFE3D0] bg-[#F1FAF5] px-3.5 py-2.5 text-xs leading-relaxed text-[#1F1A1C]">
                             <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-[#127A52]">
-                              Reply from your faculty{ticket ? ` · ${ticket}` : ''}
+                              Reply from the Gyanam team{ticket ? ` · ${ticket}` : ''}
                             </p>
                             <p className="whitespace-pre-line">{body}</p>
                           </div>
