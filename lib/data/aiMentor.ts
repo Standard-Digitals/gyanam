@@ -1308,6 +1308,42 @@ async function createCounsellorLead(name: string, phone: string, email: string |
   });
 }
 
+/** Maps however a student names a subject ("general studies", "maths", "GK") to the names the rest
+ * of the plan machinery (today's topics, mistakes, accuracy) already uses, so a plan built from
+ * their own words still lines up with everything else. Anything unrecognised is kept as typed. */
+function canonicalPlanSubject(raw: string): string {
+  const s = raw.trim().toLowerCase();
+  if (/\b(quant|math|maths|mathematics|aptitude|numerical)\b/.test(s)) return 'Quantitative Aptitude';
+  if (/\b(reason|reasoning|logical|logic)\b/.test(s)) return 'Reasoning';
+  if (/\b(english|grammar|vocab)\b/.test(s)) return 'English';
+  if (/\b(general studies|general knowledge|general awareness|gk|gs|awareness|current affairs|static)\b/.test(s)) return 'General Awareness';
+  return raw.trim().replace(/\s+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 40);
+}
+
+/** What an exam's plan should cover when the student hasn't named a focus: the defence exams
+ * (CDS/NDA/AFCAT...) test English, General Knowledge and Elementary Mathematics — not the
+ * Reasoning-heavy SSC-style set the generic schedule uses. */
+function defaultPlanSubjects(targetExam: string | null): string[] {
+  if (targetExam && /\b(cds|nda|afcat|capf|ssb|agniveer)\b/i.test(targetExam)) return ['English', 'General Awareness', 'Quantitative Aptitude'];
+  return CORE_SUBJECTS;
+}
+
+/** A weekly plan built around the subjects the student actually wants: the day's minutes are split
+ * evenly across them, with a fifth kept for revision. Code decides the split so the result always
+ * fits the shape My Plan reads — the model only decides *which* subjects. */
+function buildFocusedSchedule(totalMinutes: number, subjects: string[], focused: boolean): WeeklySchedule {
+  const revisionMinutes = roundTo5(totalMinutes * 0.2);
+  const perSubject = roundTo5((totalMinutes - revisionMinutes) / subjects.length);
+  const weekdayBlocks: ScheduleBlock[] = subjects.map((subject) => ({ subject, minutes: perSubject }));
+  weekdayBlocks.push({ subject: 'Revision & timed practice', minutes: revisionMinutes });
+  return {
+    weekdayBlocks,
+    sundayPlan: focused
+      ? `A weekly timed practice test on ${subjects.join(' and ')}, then rest and a light review of the week's mistakes.`
+      : SUNDAY_PLAN,
+  };
+}
+
 /** The exact phrases that make the rule-based dispatcher start each guided flow — used when the
  * AI mentor (MENTOR_V2) decides a message belongs to one of them, so those multi-step
  * conversations keep running through the code that already handles them. */
@@ -1463,6 +1499,55 @@ function buildMentorTools(user: {
     },
 
     get_centers: async () => ({ text: CENTERS_TEXT }),
+
+    get_course_syllabus: async () => {
+      // The curriculum of the Gyanam course for this student's exam — what Gyanam actually teaches,
+      // straight from the database, so it can be quoted without the model guessing.
+      const course = user.targetExam
+        ? await prisma.course.findFirst({ where: { targetExam: { contains: user.targetExam, mode: 'insensitive' } }, select: { id: true, title: true } })
+        : null;
+      if (!course) {
+        return { text: 'There is no Gyanam course syllabus on file for this exam, so there is nothing to quote from the database.' };
+      }
+      const chapters = await prisma.chapter.findMany({ where: { courseId: course.id }, orderBy: { order: 'asc' }, take: 30, select: { id: true, title: true } });
+      if (chapters.length === 0) {
+        return { text: `The course "${course.title}" exists but has no chapters or topics entered yet, so there is no syllabus to quote from the database.` };
+      }
+      const topics = await prisma.topic.findMany({ where: { chapterId: { in: chapters.map((c) => c.id) } }, orderBy: { order: 'asc' }, select: { chapterId: true, title: true } });
+      const lines = chapters.map((c) => {
+        const own = topics.filter((t) => t.chapterId === c.id).slice(0, 8).map((t) => t.title);
+        return `- ${c.title}${own.length ? `: ${own.join(', ')}` : ''}`;
+      });
+      return {
+        text:
+          `Syllabus covered in Gyanam's "${course.title}" course (this is what Gyanam teaches for this exam):\n${lines.join('\n')}\n` +
+          'Present it in a short, readable form in the student\'s language. Say it is the Gyanam course coverage; for the official exam notification they should check the exam body\'s site.',
+      };
+    },
+
+    create_study_plan: async (args) => {
+      // The mentor decides *which* subjects (from what the student said); code decides the split and
+      // the shape, so the saved plan always works in My Plan.
+      const asked = Array.isArray(args.focus_subjects) ? (args.focus_subjects as unknown[]).map((s) => canonicalPlanSubject(String(s))).filter(Boolean) : [];
+      const focused = [...new Set(asked)].slice(0, 5);
+      const subjects = focused.length > 0 ? focused : defaultPlanSubjects(user.targetExam);
+      const requested = Number(args.minutes_per_day);
+      const total =
+        Number.isFinite(requested) && requested >= 30 && requested <= 480
+          ? Math.round(requested)
+          : (user.studyHoursPerDay && STUDY_MINUTES[user.studyHoursPerDay]) || STUDY_MINUTES['1-2 hours'];
+
+      const schedule = buildFocusedSchedule(total, subjects, focused.length > 0);
+      await prisma.user.update({ where: { id: user.id }, data: { dailyScheduleBlocks: schedule as unknown as object } });
+
+      const blocks = schedule.weekdayBlocks.map((b) => `${b.minutes} min ${b.subject}`).join(', ');
+      return {
+        text:
+          `Plan saved to the student's My Plan tab. Monday to Saturday, each day: ${blocks} (about ${total} minutes in all). Sunday: ${schedule.sundayPlan}\n` +
+          'Tell the student the plan in 2-3 short sentences (not a table), say it is saved in the My Plan tab, and offer a topic-wise breakdown or to adjust the timings. ' +
+          `${focused.length > 0 ? `It is built only around ${subjects.join(' and ')}, as they asked.` : 'They named no focus, so it covers the main subjects of their exam.'}`,
+      };
+    },
 
     search_knowledge: async (args) => {
       const query = String(args.query ?? '').trim().slice(0, 500);

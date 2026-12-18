@@ -25,6 +25,15 @@ export interface DossierUser {
   syllabusProgress: string | null;
 }
 
+/** The subjects of whatever is stored in `dailyScheduleBlocks` — the current day-wise shape
+ * ({ weekdayBlocks: [...] }) or the older flat list — without depending on aiMentor.ts. */
+function savedPlanSubjects(raw: unknown): string[] {
+  const blocks = Array.isArray(raw) ? raw : raw && typeof raw === 'object' && Array.isArray((raw as { weekdayBlocks?: unknown }).weekdayBlocks) ? (raw as { weekdayBlocks: unknown[] }).weekdayBlocks : [];
+  return blocks
+    .map((b) => (b && typeof b === 'object' ? (b as { subject?: unknown }).subject : null))
+    .filter((s): s is string => typeof s === 'string' && s !== 'Revision & timed practice');
+}
+
 function describeExamDate(examDate: string | null): string | null {
   if (!examDate) return null;
   const parsed = new Date(examDate);
@@ -44,7 +53,7 @@ function describeRecency(iso: string | undefined): string | null {
 
 export async function buildStudentDossier(user: DossierUser): Promise<string> {
   try {
-    const [enrollment, progress, subjects, unreviewedMistakes, doubts] = await Promise.all([
+    const [enrollment, progress, subjects, unreviewedMistakes, doubts, planRow] = await Promise.all([
       prisma.enrollment.findFirst({ where: { userId: user.id, status: 'ACTIVE' }, orderBy: { enrolledAt: 'desc' }, select: { courseId: true } }),
       getBasicProgress(user.id, user.targetExam),
       getSubjectStrength(user.id, user.targetExam),
@@ -55,6 +64,7 @@ export async function buildStudentDossier(user: DossierUser): Promise<string> {
         take: 5,
         select: { ticketNumber: true, subject: true, facultyReply: true, repliedAt: true },
       }),
+      prisma.user.findUnique({ where: { id: user.id }, select: { dailyScheduleBlocks: true } }),
     ]);
     const course = enrollment ? await prisma.course.findUnique({ where: { id: enrollment.courseId }, select: { title: true } }) : null;
 
@@ -81,6 +91,13 @@ export async function buildStudentDossier(user: DossierUser): Promise<string> {
     if (habits.length) lines.push(`Study habits — ${habits.join('; ')}`);
 
     lines.push(course ? `Enrolled in: ${course.title}` : 'Not enrolled in any Gyanam course yet');
+
+    const planSubjects = savedPlanSubjects(planRow?.dailyScheduleBlocks);
+    lines.push(
+      planSubjects.length > 0
+        ? `Has a saved weekly study plan (in the My Plan tab) covering: ${planSubjects.join(', ')} — do not offer to build a plan again unless they want a different one`
+        : 'Has no saved weekly study plan yet'
+    );
 
     if (progress) {
       const trend = progress.recentAttempts.map((a) => `${a.accuracy}%`).join(', ');
