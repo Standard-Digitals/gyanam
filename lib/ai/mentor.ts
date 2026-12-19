@@ -365,6 +365,33 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
   const previousReplies = history.filter((t) => t.role === 'assistant').map((t) => t.content);
   const deadline = Date.now() + timing.turn;
   let suppliedPrice = false;
+
+  // For a full answer the grounding is fetched here, in code, and put in front of the model — not
+  // left to the model to decide whether to call the tools. Left to chance, one run quoted Gyanam's
+  // own syllabus and the next did not, and the answers drifted apart.
+  if (mode !== 'SHORT') {
+    const grab = async (name: 'get_course_syllabus' | 'search_knowledge', args: Record<string, unknown>) => {
+      try {
+        return await tools[name](args);
+      } catch (err) {
+        console.error(`[mentor-ai] pre-fetch ${name} failed: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      }
+    };
+    const [syllabus, knowledge] = await Promise.all([grab('get_course_syllabus', {}), grab('search_knowledge', { query: text.slice(0, 300) })]);
+    const parts: string[] = [];
+    if (syllabus?.text) parts.push(`GYANAM COURSE SYLLABUS (from the database):\n${syllabus.text}`);
+    if (knowledge?.suppliedPrice) {
+      parts.push(`ANSWERS APPROVED BY THE TEAM FOR SIMILAR QUESTIONS:\n${knowledge.text}`);
+      suppliedPrice = true;
+    }
+    if (parts.length > 0) {
+      messages[0] = {
+        role: 'system',
+        content: `${system}\n\nREFERENCE DATA (already fetched for you this turn — use it, and do not call these two tools again):\n\n${parts.join('\n\n')}`,
+      };
+    }
+  }
   let final: string | null = null;
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
