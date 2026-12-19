@@ -298,7 +298,7 @@ async function suggestChips(studentMessage: string, reply: string, language: Rep
           'button to go FORWARD, not to repeat their last message. They should follow naturally from what the mentor just said — answer a ' +
           'question it asked, or move to the next step.\n' +
           (full
-            ? 'The mentor has just given a FULL plan or strategy. Offer next steps such as a shorter version, the weekly timetable or daily routine in more detail, or saving it as their plan — even if the mentor also asked a question at the end. Do not return an empty array.\n'
+            ? 'The mentor has just given a FULL plan or strategy. Offer next steps such as a shorter version, the weekly timetable or daily routine in more detail, or saving it as their plan — even if the mentor also asked a question at the end. Never offer something the reply already contains (do not offer the weekly timetable if it is in the reply). Do not return an empty array.\n'
             : 'EXCEPTION: if the mentor\'s last message asks the student to TYPE or PASTE something specific — their exact ' +
               'question, a number, details — then no button can answer it, so reply with an empty array [].\n') +
           'Reply with ONLY a JSON array of strings.',
@@ -373,7 +373,8 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
     const result = await createChatMessage({
       messages,
       maxTokens: replyTokens,
-      temperature: 0.6,
+      // A full plan should come out much the same each time it is asked; chit-chat can vary more.
+      temperature: mode === 'SHORT' ? 0.6 : 0.3,
       timeoutMs: timing.perCall,
       model: getMentorModel(),
       tools: round < MAX_TOOL_ROUNDS ? TOOL_DEFINITIONS : undefined,
