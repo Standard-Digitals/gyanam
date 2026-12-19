@@ -273,7 +273,7 @@ function splitChips(raw: string): { body: string; chips: string[] } {
  * (English chips under a Hinglish chat, chips for things the app can't do). This call has one
  * job, so it follows it: chips that follow the conversation, in the student's own language, and
  * only for things the mentor can actually do. */
-async function suggestChips(studentMessage: string, reply: string, language: ReplyLanguage | null): Promise<string[] | null> {
+async function suggestChips(studentMessage: string, reply: string, language: ReplyLanguage | null, full: boolean): Promise<string[] | null> {
   const out = await createChatCompletion({
     maxTokens: language === 'HINDI' ? 200 : 80,
     temperature: 0.5,
@@ -297,8 +297,10 @@ async function suggestChips(studentMessage: string, reply: string, language: Rep
           '"more tests" or "a list of tests". Never suggest something the student has just asked for — they are tapping a ' +
           'button to go FORWARD, not to repeat their last message. They should follow naturally from what the mentor just said — answer a ' +
           'question it asked, or move to the next step.\n' +
-          'EXCEPTION: if the mentor\'s last message asks the student to TYPE or PASTE something specific — their exact ' +
-          'question, a number, details — then no button can answer it, so reply with an empty array [].\n' +
+          (full
+            ? 'The mentor has just given a FULL plan or strategy. Offer next steps such as a shorter version, the weekly timetable or daily routine in more detail, or saving it as their plan — even if the mentor also asked a question at the end. Do not return an empty array.\n'
+            : 'EXCEPTION: if the mentor\'s last message asks the student to TYPE or PASTE something specific — their exact ' +
+              'question, a number, details — then no button can answer it, so reply with an empty array [].\n') +
           'Reply with ONLY a JSON array of strings.',
       },
       { role: 'user', content: `Student: ${studentMessage.slice(0, 300)}\nMentor: ${reply.slice(0, 500)}` },
@@ -459,7 +461,7 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
   // from the dedicated call, so they stay in the student's language and within what the app can do.
   // An empty list from that call is deliberate (the mentor is waiting for the student to type
   // something) and is passed on as 'no buttons'; null means it failed, so the caller's defaults apply.
-  const suggested = await suggestChips(text, body, language);
+  const suggested = await suggestChips(text, body, language, mode !== 'SHORT');
   let noSuggestions = false;
   if (suggested !== null) {
     if (suggested.length === 0) noSuggestions = true;
