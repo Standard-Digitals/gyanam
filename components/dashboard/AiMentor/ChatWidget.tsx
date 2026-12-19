@@ -7,6 +7,7 @@ import { ProgressTab } from './ProgressTab';
 import { CoursesTab } from './CoursesTab';
 import { QuizTab } from './QuizTab';
 import { OnboardingFlow } from './OnboardingFlow';
+import { RichText } from './RichText';
 import { PREP_SUGGESTIONS, GENERAL_SUGGESTIONS } from '@/lib/aiMentorPrompts';
 
 interface ChatMessage {
@@ -285,11 +286,14 @@ export function ChatWidget() {
                     return (
                       <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                         <div
-                          className={`max-w-[80%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line ${
-                            m.role === 'user' ? 'bg-[#C12223] text-white rounded-br-sm' : 'bg-white border border-[#F3DCDD] text-[#1F1A1C] rounded-bl-sm'
+                          className={`px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed ${
+                            m.role === 'user'
+                              ? 'max-w-[80%] whitespace-pre-line bg-[#C12223] text-white rounded-br-sm'
+                              : `${m.content.length > 350 || m.content.includes('|') ? 'max-w-[96%]' : 'max-w-[80%]'} bg-white border border-[#F3DCDD] text-[#1F1A1C] rounded-bl-sm`
                           }`}
                         >
-                          {m.content}
+                          {/* The mentor's replies can carry tables, headings and lists; the student's own text is shown as typed. */}
+                          {m.role === 'user' ? m.content : <RichText text={m.content} />}
                         </div>
                       </div>
                     );

@@ -1,6 +1,7 @@
 import { createChatCompletion, createChatMessage, type ApiMessage, type ToolDefinition } from '@/lib/ai/openai';
 import { MENTOR_PERSONA } from '@/lib/ai/persona';
 import { getMentorModel } from '@/lib/ai/config';
+import { answerModeInstruction, answerTimeoutMs, answerTokenBudget, detectAnswerMode } from '@/lib/ai/answerMode';
 import { languageInstruction, languageLabel, leaksOtherLanguage, resolveReplyLanguage, type ReplyLanguage } from '@/lib/ai/language';
 import { PRICE_LIKE_PATTERN, type ChatTurn } from '@/lib/data/chatIntent';
 
@@ -198,22 +199,20 @@ const TURN_RULES = [
   '- HOW YOU HANDLE QUESTIONS, in this order. (1) For a study doubt, or any specific question about batches, courses, fees or eligibility, call search_knowledge first. If an approved answer really fits, use it and say it is what the Gyanam team confirmed (say "team", never name faculty or a person). (2) If there is none, answer at your own level ONLY what you can responsibly say: general guidance, a hint on approach, study habits. (3) If the question is a DECISION that depends on the situation of the student (which batch or course should I join, is this right for me, fees or eligibility) or a specific question you cannot verify, do NOT guess or decide for them: share any general framing you are sure of, then raise it with a human — escalate_to_faculty with type decision (counselling team) or subject_doubt (faculty) — once you have what they need to answer. For a DECISION do not interrogate the student or ask vague questions like "what guidance do you want?" — the counselling team receives their profile with the ticket. If you already know their exam, call escalate_to_faculty with type decision RIGHT AWAY, after one short line of general framing (it depends on things like their level, the time left and how they like to learn); only if their exam is unknown ask for that one thing first. Never answer a decision with generic filler instead of raising it. Say who will reply and that the reply will come in this chat.',
   '- Doubts: give a short hint or the approach you are sure of, so the student can try it themselves. Do not teach a whole chapter, and do not state facts (current affairs, dates, syllabus details) you are not certain of. Call escalate_to_faculty only when a teacher is clearly needed, then tell the student faculty will reply.',
   '- Before you call escalate_to_faculty you must HAVE the actual question. If the student only says they do not understand "a ratio question" or "a topic" without giving the question itself, do not escalate yet: ask them to type or paste the exact question (and what they tried, if anything), and only escalate once you have it. A faculty member cannot answer "I do not understand a question".',
-  '- STUDY PLANS: when the student asks for a plan or schedule and you know their exam, do NOT hand them to a guided flow. If you do not yet know which subjects they want to focus on and how much time they have, ask for both in ONE short message. As soon as they answer, call create_study_plan with exactly the subjects THEY named (if they name one subject, the plan is about that one subject only — never pad it with others) and their time, then tell them the plan in 2-3 short sentences. Never answer a plan request with a generic schedule they did not ask for.',
+  '- STUDY PLANS AND ROUTINES: when the student asks for a plan, routine, schedule or timetable and you know their exam, deliver it straight away — do NOT interrogate them first and do NOT hand them to a guided flow. Take the exam from what you know, the hours from their profile (if unknown, assume 2 to 3 hours a day), and any subject they named (if they name one subject, the plan is about that one subject only). State your assumption in a line, give the plan (call create_study_plan so it is saved to their My Plan tab, and describe it), and then ask one question to refine it. Only if you do not know their exam at all, ask for that first.',
   '- INFORMATIONAL QUESTIONS (the syllabus, exam pattern, what a subject covers, general exam facts): answer them — do not send the student to ask faculty. Order: search_knowledge, then for syllabus get_course_syllabus; if neither has it, give a SHORT general outline you are confident about and say plainly that it is a general outline and the exam notification has the official list. Never state marks, cut-offs, dates or counts you are not sure of. Never tell a student to "ask faculty in the chat" — faculty replies only through a ticket, so either answer, or raise it with escalate_to_faculty. After giving the information, offer to build their preparation plan ("Chahein to main aapke liye preparation plan bana doon?" in their language), once, unless they already have one.',
   '- Courses, enrolment, counsellor, showing a plan they already saved: use start_guided_flow — do not try to run those conversations yourself.',
   '- If the student just asked something vague or is low on motivation, ask one good question instead of listing options.',
   '- NEVER ask the student for information you already have — their scores, how many tests they took, their exam, their weak subject. Use it. When they say they want to discuss their results or progress, call get_progress_summary and discuss THOSE numbers right away: say honestly what they mean (for example, accuracy this low usually points to gaps in the basic concepts, not carelessness), name the one thing to fix first, and give a concrete next step. Do not ask "how did your test go?" when you can see how it went. If only one subject has measured data, say that, and say the other subjects are not measured yet.',
   '- Be useful even when you have no data. When a student says they are weak in a subject or asks what to do, ALWAYS give ONE concrete first step they can start today (a specific 15-minute routine for that subject, a type of question to practise, a habit for reviewing mistakes) BEFORE anything else. Only then, if there is no test data yet, suggest a short practice test so you can see where they really stand. A reply that only says "take a test" or only asks a question is not good enough. Shape of a good reply (do not copy the wording): "Chalo Reasoning se shuru karte hain — roz 15 minute ek hi type ke sawal (jaise series) lagakar dekhiye aur har galti ka pattern note kijiye. Abhi koi test nahi diya, to ek chhota practice test dekhte hain ki aap kahan atakte hain. Kaisa lagta hai?"',
-  '- Keep it to 1-3 short sentences (a couple of short paragraphs at most when you genuinely need them).',
+  '- Length and format follow the ANSWER MODE stated at the end of these instructions. In SHORT mode keep it to 1-3 short sentences. In RICH or COMPACT mode give the fuller, structured answer that mode describes — that overrides any "keep it short" or "no lists" rule above.',
   '- NEVER promise to do something "later" or "in a while" ("main dekh leta hoon", "thodi der mein feedback deta hoon") — you have no later. Either do it right now with a tool, or say plainly what you cannot do. When the student says they submitted or finished a test, call get_latest_test_result and give the feedback in the SAME reply: the score and accuracy in plain words, the one thing that stands out (skipped questions, time, a pattern in what they got wrong), and one concrete next step such as reviewing the wrong questions in the My Mistakes tab. Do not ask how the test felt before you have said what the result was.',
-  '- Broad strategy questions ("how should I prepare", "how do I crack this exam"): do NOT dump a generic multi-point plan or an article. Give one or two sentences of direction grounded in THIS student\'s data (their weak subject, their scores, the time left), then offer to build their personal plan together. Never write numbered or bulleted lists, bold text, or headings — this is a chat message, not a document.',
   '- When you have asked the student to send or type something (their exact question, details), just wait for it. Do not say you are already "looking at", "checking" or "reviewing" it — nothing has arrived yet.',
   '- Keep the conversation moving. When the student says yes, okay or "I am ready", do NOT repeat advice you already gave and do NOT wrap up with encouragement. Take the next concrete step: offer the practice test on that subject, tell them exactly what to do right now and ask them to come back and tell you how it went, or move on to the next thing they need. Never end a turn with only "all the best" or "feel free to ask".',
   '- Do not write quick-reply buttons or a CHIPS line; the app adds those separately.',
 ].join('\n');
 
 const MAX_TOOL_ROUNDS = 3;
-const TURN_DEADLINE_MS = 30000;
 const MAX_BUBBLES = 3;
 const MAX_CHIPS = 3;
 const MAX_CHIP_LENGTH = 40;
@@ -292,7 +291,7 @@ async function suggestChips(studentMessage: string, reply: string, language: Rep
           '"Haan, test dete hain", "Mera plan dikhao", "Aur tips batao"; for English "Yes, take the test", "Show my plan". ' +
           'Never switch to a different language than the student is using.\n' +
           'ONLY suggest things the mentor can really do: see their progress or weak subjects, take a practice test ' +
-          '(optionally on a named subject), see or build their study plan, review their mistakes, get a study tip, ' +
+          '(optionally on a named subject), see or build their study plan, get the daily routine, weekly timetable or roadmap, get a shorter or more detailed version of the last answer, save it as their plan, review their mistakes, get a study tip, ' +
           'learn about courses or faculty, talk to a counsellor or faculty member. Do not invent features such as test ' +
           'schedules, reminders or calendars. The mentor can show only ONE open test at a time, so never suggest asking for ' +
           '"more tests" or "a list of tests". Never suggest something the student has just asked for — they are tapping a ' +
@@ -349,18 +348,20 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
   // The language is decided here, not left to the model: stated last in the prompt so it outranks
   // the general "mirror the student" guidance, and re-stated on the retry below.
   const language = resolveReplyLanguage(text, history);
-  const system = [MENTOR_PERSONA, dossier || 'You do not have any profile details for this student yet.', TURN_RULES, languageInstruction(language)]
+  // How full the reply should be is decided the same way: from the message, in code, and stated last.
+  const mode = detectAnswerMode(text, history);
+  const timing = answerTimeoutMs(mode);
+  const system = [MENTOR_PERSONA, dossier || 'You do not have any profile details for this student yet.', TURN_RULES, answerModeInstruction(mode), languageInstruction(language)]
     .filter(Boolean)
     .join('\n\n');
-  // Devanagari costs several times more tokens per word than Roman script.
-  const replyTokens = language === 'HINDI' ? 900 : 400;
+  const replyTokens = answerTokenBudget(mode, language === 'HINDI');
   const messages: ApiMessage[] = [
     { role: 'system', content: system },
-    ...history.map((t): ApiMessage => ({ role: t.role, content: t.content.slice(0, 600) })),
+    ...history.map((t): ApiMessage => ({ role: t.role, content: t.content.slice(0, t.role === 'assistant' ? 1500 : 600) })),
     { role: 'user', content: text.slice(0, 1000) },
   ];
   const previousReplies = history.filter((t) => t.role === 'assistant').map((t) => t.content);
-  const deadline = Date.now() + TURN_DEADLINE_MS;
+  const deadline = Date.now() + timing.turn;
   let suppliedPrice = false;
   let final: string | null = null;
 
@@ -371,6 +372,7 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
       messages,
       maxTokens: replyTokens,
       temperature: 0.6,
+      timeoutMs: timing.perCall,
       model: getMentorModel(),
       tools: round < MAX_TOOL_ROUNDS ? TOOL_DEFINITIONS : undefined,
     });
@@ -425,7 +427,7 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
       'That draft says nearly the same thing you already said earlier in this conversation. Rewrite it so it moves the conversation forward — new angle, a more specific question, or the next step — without repeating earlier wording.'
     );
   }
-  if (isTooLong(body)) {
+  if (mode === 'SHORT' && isTooLong(body)) {
     problems.push(
       'That draft is too long or reads like a document. Reply the way a mentor texts: at most 3 short sentences, no numbered or bulleted list, no bold or headings — just the single most useful point for THIS student and one question.'
     );
@@ -465,7 +467,9 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
   }
 
   // The chat widget shows text as-is, so markdown the model writes anyway would appear as raw ** and #.
-  const bubbles = toBubbles(stripMarkdown(body));
+  // A full answer stays in one piece — a table or list split across bubbles would fall apart — and
+  // keeps its markdown, which the chat now renders. A short reply is still tidied and split.
+  const bubbles = mode === 'SHORT' ? toBubbles(stripMarkdown(body)) : [body.trim()];
   if (bubbles.length === 0) return null;
   return { kind: 'reply', messages: bubbles, suggestions: noSuggestions ? [] : chips, noSuggestions };
 }
