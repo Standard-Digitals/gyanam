@@ -1,0 +1,157 @@
+/**
+ * The emails. Every piece of text that came from a person (name, message, ticket text) goes
+ * through esc() before it enters the HTML, so nobody can put markup or links into our emails.
+ * Each template returns { subject, html, text }.
+ */
+export interface RenderedMail {
+  subject: string;
+  html: string;
+  text: string;
+}
+
+const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export function esc(v: unknown): string {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ESC[c]!);
+}
+
+/** One line only (for subjects): no line breaks, so a name cannot inject headers. */
+export function oneLine(v: unknown, max = 80): string {
+  const s = String(v ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
+
+export function trimTo(v: unknown, max: number): string {
+  const s = String(v ?? '').trim();
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
+
+const BRAND = 'GYANAM Academy';
+
+function shell(title: string, bodyHtml: string, footerNote: string): string {
+  return `<!doctype html><html><body style="margin:0;padding:0;background:#f4f5f9;font-family:Arial,Helvetica,sans-serif;color:#1c2233;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f5f9;padding:24px 12px;"><tr><td align="center">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border-radius:10px;overflow:hidden;">
+<tr><td style="background:#3b4cca;color:#ffffff;padding:16px 24px;font-size:18px;font-weight:bold;">${esc(BRAND)}</td></tr>
+<tr><td style="padding:24px;font-size:15px;line-height:1.55;">
+<h2 style="margin:0 0 12px;font-size:18px;">${esc(title)}</h2>
+${bodyHtml}
+</td></tr>
+<tr><td style="padding:14px 24px;background:#f4f5f9;color:#667085;font-size:12px;">${esc(footerNote)}</td></tr>
+</table></td></tr></table></body></html>`;
+}
+
+function rows(pairs: [string, string | null | undefined][]): { html: string; text: string } {
+  const use = pairs.filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '') as [string, string][];
+  const html = `<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin:8px 0;">${use
+    .map(([k, v]) => `<tr><td style="padding:6px 0;color:#667085;width:38%;vertical-align:top;">${esc(k)}</td><td style="padding:6px 0;vertical-align:top;white-space:pre-wrap;">${esc(v)}</td></tr>`)
+    .join('')}</table>`;
+  return { html, text: use.map(([k, v]) => `${k}: ${v}`).join('\n') };
+}
+
+const STUDENT_FOOTER = 'This is an automatic email from GYANAM Academy. You can reply to this email if you need help.';
+const ADMIN_FOOTER = 'Admin alert from the GYANAM website. You can switch these alerts off in Admin > Settings > Notifications.';
+
+// ---------------------------------------------------------------- admin alerts
+
+export interface LeadData { fullName: string; phone: string; email?: string | null; targetExam?: string | null; mode?: string | null; center?: string | null; message?: string | null; source: string; refId: string }
+export function adminNewLead(d: LeadData, siteUrl: string): RenderedMail {
+  const r = rows([['Name', d.fullName], ['Phone', d.phone], ['Email', d.email], ['Exam', d.targetExam], ['Mode', d.mode], ['Centre', d.center], ['Source', d.source], ['Message', trimTo(d.message, 1000)], ['Reference', d.refId]]);
+  const link = `${siteUrl}/admin/leads`;
+  return {
+    subject: `New lead: ${oneLine(d.fullName, 50)} (${oneLine(d.source, 20)})`,
+    html: shell('New lead', `${r.html}<p><a href="${esc(link)}" style="color:#3b4cca;">Open leads in admin</a></p>`, ADMIN_FOOTER),
+    text: `New lead\n\n${r.text}\n\nOpen: ${link}`,
+  };
+}
+
+export interface TicketData { ticketNumber: string; studentName: string; phone: string; email?: string | null; category: string; urgency: string; description: string }
+export function adminNewTicket(d: TicketData, siteUrl: string): RenderedMail {
+  const r = rows([['Ticket', d.ticketNumber], ['Student', d.studentName], ['Phone', d.phone], ['Email', d.email], ['Category', d.category], ['Urgency', d.urgency], ['Description', trimTo(d.description, 1500)]]);
+  const link = `${siteUrl}/admin/tickets`;
+  return {
+    subject: `New ticket ${oneLine(d.ticketNumber, 20)} (${oneLine(d.urgency, 20)}): ${oneLine(d.category, 40)}`,
+    html: shell('New support ticket', `${r.html}<p><a href="${esc(link)}" style="color:#3b4cca;">Open tickets in admin</a></p>`, ADMIN_FOOTER),
+    text: `New support ticket\n\n${r.text}\n\nOpen: ${link}`,
+  };
+}
+
+export interface OrderData { orderNumber: string; fullName: string; mobile: string; email: string; grandTotal: number; paymentMethod: string; paymentStatus: string; itemsText: string; city: string; state: string }
+export function adminNewOrder(d: OrderData, siteUrl: string): RenderedMail {
+  const r = rows([['Order', d.orderNumber], ['Customer', d.fullName], ['Phone', d.mobile], ['Email', d.email], ['Items', d.itemsText], ['Total', `Rs. ${d.grandTotal}`], ['Payment', `${d.paymentMethod} (${d.paymentStatus})`], ['Ship to', `${d.city}, ${d.state}`]]);
+  const link = `${siteUrl}/admin/orders`;
+  return {
+    subject: `New order ${oneLine(d.orderNumber, 20)}: Rs. ${d.grandTotal}`,
+    html: shell('New bookstore order', `${r.html}<p><a href="${esc(link)}" style="color:#3b4cca;">Open orders in admin</a></p>`, ADMIN_FOOTER),
+    text: `New bookstore order\n\n${r.text}\n\nOpen: ${link}`,
+  };
+}
+
+export interface EnrollmentData { studentName: string; phone: string; email?: string | null; courseTitle: string; amountRupees: number | null; paymentType: string }
+export function adminNewEnrollment(d: EnrollmentData, siteUrl: string): RenderedMail {
+  const r = rows([['Student', d.studentName], ['Phone', d.phone], ['Email', d.email], ['Course', d.courseTitle], ['Payment', d.paymentType], ['Amount', d.amountRupees === null ? null : `Rs. ${d.amountRupees}`]]);
+  const link = `${siteUrl}/admin/enrollments`;
+  return {
+    subject: `New enrolment: ${oneLine(d.studentName, 40)} in ${oneLine(d.courseTitle, 50)}`,
+    html: shell('New enrolment', `${r.html}<p><a href="${esc(link)}" style="color:#3b4cca;">Open enrolments in admin</a></p>`, ADMIN_FOOTER),
+    text: `New enrolment\n\n${r.text}\n\nOpen: ${link}`,
+  };
+}
+
+// ---------------------------------------------------------------- to students
+
+export function leadConfirmation(d: { fullName: string; refId: string }): RenderedMail {
+  const body = `<p>Hello ${esc(oneLine(d.fullName, 60))},</p><p>Thank you for contacting GYANAM Academy. We have received your request and our team will call you soon.</p><p>Your reference number is <strong>${esc(d.refId)}</strong>.</p>`;
+  return {
+    subject: `We received your request (${oneLine(d.refId, 20)})`,
+    html: shell('Thank you for contacting us', body, STUDENT_FOOTER),
+    text: `Hello ${oneLine(d.fullName, 60)},\n\nThank you for contacting GYANAM Academy. We have received your request and our team will call you soon.\n\nYour reference number is ${d.refId}.\n\n${STUDENT_FOOTER}`,
+  };
+}
+
+export function ticketCreated(d: { studentName: string; ticketNumber: string }): RenderedMail {
+  const body = `<p>Hello ${esc(oneLine(d.studentName, 60))},</p><p>We have received your support request. Your ticket number is <strong>${esc(d.ticketNumber)}</strong>. Please keep it for reference.</p><p>Our team will reply as soon as possible.</p>`;
+  return {
+    subject: `Your support ticket ${oneLine(d.ticketNumber, 20)}`,
+    html: shell('We received your ticket', body, STUDENT_FOOTER),
+    text: `Hello ${oneLine(d.studentName, 60)},\n\nWe have received your support request. Your ticket number is ${d.ticketNumber}. Please keep it for reference.\n\nOur team will reply as soon as possible.\n\n${STUDENT_FOOTER}`,
+  };
+}
+
+export function ticketReply(d: { studentName: string; ticketNumber: string; reply: string }): RenderedMail {
+  const reply = trimTo(d.reply, 4000);
+  const body = `<p>Hello ${esc(oneLine(d.studentName, 60))},</p><p>Our faculty has replied to your ticket <strong>${esc(d.ticketNumber)}</strong>:</p><div style="border-left:4px solid #3b4cca;background:#f4f5f9;padding:10px 14px;white-space:pre-wrap;">${esc(reply)}</div><p>If you still have a doubt, reply to this email or raise a new ticket.</p>`;
+  return {
+    subject: `Reply to your ticket ${oneLine(d.ticketNumber, 20)}`,
+    html: shell('Our reply to your ticket', body, STUDENT_FOOTER),
+    text: `Hello ${oneLine(d.studentName, 60)},\n\nOur faculty has replied to your ticket ${d.ticketNumber}:\n\n${reply}\n\nIf you still have a doubt, reply to this email or raise a new ticket.\n\n${STUDENT_FOOTER}`,
+  };
+}
+
+export function orderConfirmation(d: OrderData): RenderedMail {
+  const r = rows([['Order number', d.orderNumber], ['Items', d.itemsText], ['Total', `Rs. ${d.grandTotal}`], ['Payment', d.paymentMethod === 'cod' ? 'Cash on delivery' : `${d.paymentMethod} (${d.paymentStatus})`], ['Delivery to', `${d.fullName}, ${d.city}, ${d.state}`]]);
+  const body = `<p>Hello ${esc(oneLine(d.fullName, 60))},</p><p>Thank you for your order. Here is a summary:</p>${r.html}`;
+  return {
+    subject: `Order ${oneLine(d.orderNumber, 20)} confirmed`,
+    html: shell('Your order is confirmed', body, STUDENT_FOOTER),
+    text: `Hello ${oneLine(d.fullName, 60)},\n\nThank you for your order. Here is a summary:\n\n${r.text}\n\n${STUDENT_FOOTER}`,
+  };
+}
+
+export function enrollmentReceipt(d: { studentName: string; courseTitle: string; amountRupees: number | null }, siteUrl: string): RenderedMail {
+  const link = `${siteUrl}/dashboard`;
+  const r = rows([['Course', d.courseTitle], ['Amount paid', d.amountRupees === null ? null : `Rs. ${d.amountRupees}`]]);
+  const body = `<p>Hello ${esc(oneLine(d.studentName, 60))},</p><p>You are enrolled. Your payment was received.</p>${r.html}<p><a href="${esc(link)}" style="color:#3b4cca;">Go to your dashboard</a></p>`;
+  return {
+    subject: `Enrolment confirmed: ${oneLine(d.courseTitle, 60)}`,
+    html: shell('You are enrolled', body, STUDENT_FOOTER),
+    text: `Hello ${oneLine(d.studentName, 60)},\n\nYou are enrolled. Your payment was received.\n\n${r.text}\n\nDashboard: ${link}\n\n${STUDENT_FOOTER}`,
+  };
+}
+
+export function testMail(): RenderedMail {
+  return {
+    subject: 'GYANAM test email',
+    html: shell('Test email', '<p>If you can read this, the website can send email.</p>', STUDENT_FOOTER),
+    text: `If you can read this, the website can send email.\n\n${STUDENT_FOOTER}`,
+  };
+}

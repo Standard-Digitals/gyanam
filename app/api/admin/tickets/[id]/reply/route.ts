@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { notifyTicketReply } from '@/lib/mail/notify';
 import { questionFromTicketDescription, saveKnowledgeEntry } from '@/lib/ai/knowledge';
 
 const bodySchema = z.object({
@@ -60,6 +61,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       delivered = true;
     }
   }
+
+  // Email the reply too (to the email on the ticket, else the student's account email).
+  await notifyTicketReply(ticket, reply, updated.repliedAt ?? new Date());
 
   return NextResponse.json({
     success: true,

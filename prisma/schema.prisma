@@ -519,3 +519,28 @@ model KnowledgeEntry {
 
   @@index([active])
 }
+
+// Outgoing email. One row per message: written first (QUEUED), sent by lib/mail/queue.ts, kept as a
+// record of what was sent. Rows hold the rendered email (it contains the student's own details),
+// so SENT / SKIPPED rows are deleted after 90 days by /api/cron/mail.
+model MessageLog {
+  id            String    @id @default(cuid())
+  channel       String    @default("email")
+  template      String
+  toAddress     String
+  subject       String
+  bodyHtml      String
+  bodyText      String
+  status        String    @default("QUEUED") // QUEUED | SENDING | SENT | FAILED | SKIPPED
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  lockedAt      DateTime? // set while SENDING; a crash leaves it, and it is released after 10 minutes
+  lastError     String?
+  providerId    String?
+  dedupeKey     String?   @unique // the same key twice = the second email is not created
+  createdAt     DateTime  @default(now())
+  sentAt        DateTime?
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
+}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { notifyNewTicket } from '@/lib/mail/notify';
 
 const bodySchema = z.object({
   studentName: z.string().min(1),
@@ -23,6 +24,8 @@ export async function POST(req: NextRequest) {
   const ticket = await prisma.supportTicket.create({
     data: { ...rest, email: email || undefined, ticketNumber },
   });
+
+  await notifyNewTicket(ticket); // never throws, never waits for the mail server
 
   return NextResponse.json({ success: true, ticketNumber: ticket.ticketNumber });
 }

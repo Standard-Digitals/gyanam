@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createHmac } from 'crypto';
 import { prisma } from '@/lib/prisma';
+import { notifyEnrollmentPaid, notifyOrder } from '@/lib/mail/notify';
 import { getCurrentUser } from '@/lib/currentUser';
 
 const bodySchema = z.object({
@@ -52,11 +53,13 @@ export async function POST(req: NextRequest) {
       update: { paymentType: 'PAID', status: 'ACTIVE' },
       create: { userId: payment.userId, courseId: payment.referenceId, paymentType: 'PAID' },
     });
+    await notifyEnrollmentPaid({ paymentId: payment.id, userId: payment.userId, courseId: payment.referenceId, amountPaise: payment.amount });
   } else if (payment.purpose === 'BOOKSTORE_ORDER') {
-    await prisma.order.update({
+    const order = await prisma.order.update({
       where: { id: payment.referenceId },
       data: { paymentStatus: 'PAID' },
     });
+    await notifyOrder(order);
   }
 
   return NextResponse.json({ success: true, purpose: payment.purpose, referenceId: payment.referenceId });

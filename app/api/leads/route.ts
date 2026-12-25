@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { notifyNewLead } from '@/lib/mail/notify';
 
 const bodySchema = z.object({
   fullName: z.string().min(1, 'Name is required'),
@@ -24,5 +25,8 @@ export async function POST(req: NextRequest) {
     data: { ...rest, email: email || undefined },
   });
 
-  return NextResponse.json({ success: true, refId: `GYN-${lead.id.slice(-6).toUpperCase()}` });
+  const refId = `GYN-${lead.id.slice(-6).toUpperCase()}`;
+  await notifyNewLead(lead, refId); // never throws, never waits for the mail server
+
+  return NextResponse.json({ success: true, refId });
 }

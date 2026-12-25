@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { notifyOrder } from '@/lib/mail/notify';
 import { getCurrentUser } from '@/lib/currentUser';
 import { getRazorpayClient, isRazorpayConfigured } from '@/lib/razorpay';
 
@@ -99,6 +100,7 @@ export async function POST(req: NextRequest) {
   });
 
   if (!isOnlinePayment) {
+    await notifyOrder(order); // cash on delivery: the order is final now (online orders: after payment)
     return NextResponse.json({ success: true, order });
   }
 

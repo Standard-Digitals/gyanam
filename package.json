@@ -9,7 +9,9 @@
     "lint": "next lint",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed-demo": "tsx prisma/seedDemo.ts",
-    "admin:create": "tsx prisma/createAdmin.ts"
+    "admin:create": "tsx prisma/createAdmin.ts",
+    "test:mail": "node --import tsx --test tests/mail.test.ts",
+    "mail:test": "tsx scripts/mail-test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -21,6 +23,7 @@
     "mammoth": "^1.12.2",
     "motion": "^12.23.24",
     "next": "^15.5.22",
+    "nodemailer": "^6.10.1",
     "pg": "^8.22.0",
     "prisma": "^7.9.1",
     "razorpay": "^2.9.8",
@@ -31,6 +34,7 @@
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.14.0",
+    "@types/nodemailer": "^6.4.24",
     "@types/pg": "^8.20.4",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
