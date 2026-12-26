@@ -12,14 +12,35 @@ const get = (name: string): AssistantTool => {
 const ctx = (over = {}): ToolContext & { data: ReturnType<typeof fakeData> } => ({ conversationId: 'conv1', data: fakeData(over) });
 const parse = (text: string) => JSON.parse(text);
 
-test('every tool is described to the model with a strict, closed schema', () => {
+const ALLOWED_SCHEMA_KEYS = new Set(['type', 'description', 'items', 'enum', 'properties', 'required', 'additionalProperties']);
+
+function schemaProblems(schema: unknown, path: string): string[] {
+  if (!schema || typeof schema !== 'object') return [];
+  const out: string[] = [];
+  const s = schema as Record<string, unknown>;
+  for (const key of Object.keys(s)) if (!ALLOWED_SCHEMA_KEYS.has(key)) out.push(`${path}: keyword "${key}" is not in the safe subset`);
+  if (s.type === 'object' && s.additionalProperties !== false) out.push(`${path}: object must set additionalProperties:false`);
+  if (s.properties && typeof s.properties === 'object') {
+    for (const [k, v] of Object.entries(s.properties)) out.push(...schemaProblems(v, `${path}.${k}`));
+  }
+  if (s.items) out.push(...schemaProblems(s.items, `${path}[]`));
+  return out;
+}
+
+test('every tool is described to the model with a closed schema using only plain JSON Schema keywords', () => {
+  // The Claude API rejects the whole request (400) over keywords it does not support, e.g. minItems above 1,
+  // and a fake Claude in tests cannot notice that, so the keywords are checked here instead.
   const api = toApiTools(tools);
   assert.equal(api.length, tools.length);
   for (const t of api) {
-    assert.equal(t.strict, true);
-    assert.equal((t.input_schema as { additionalProperties?: boolean }).additionalProperties, false);
+    assert.deepEqual(schemaProblems(t.input_schema, t.name), []);
     assert.ok(t.description && t.description.length > 20);
   }
+});
+
+test('the schema check really catches what the API rejected', () => {
+  const bad = { type: 'object', properties: { slugs: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 3 } }, additionalProperties: false };
+  assert.equal(schemaProblems(bad, 'compare_courses').length, 2);
 });
 
 test('search_courses returns real prices, a saving worked out by code, and a card per course', async () => {

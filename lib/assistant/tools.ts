@@ -172,7 +172,7 @@ export function buildTools(): AssistantTool[] {
       name: 'compare_courses',
       statusLabel: 'Comparing the courses…',
       description: 'Compare two or three courses side by side (price, duration, language, batch start, what is included).',
-      inputSchema: obj({ slugs: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 3, description: 'Course slugs to compare.' } }, ['slugs']),
+      inputSchema: obj({ slugs: { type: 'array', items: { type: 'string' }, description: 'Two or three course slugs to compare.' } }, ['slugs']),
       schema: z.object({ slugs: z.array(z.string().min(1)).min(2).max(3) }),
       async run(args, ctx) {
         const rows = (await Promise.all((args.slugs as string[]).map((s) => ctx.data.getCourse(s)))).filter((c): c is CourseRow => c !== null);
@@ -341,7 +341,9 @@ export function buildTools(): AssistantTool[] {
 }
 
 export function toApiTools(tools: AssistantTool[]): Anthropic.Tool[] {
-  return tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema, strict: true }));
+  // Not `strict`: the API accepts only a small subset of JSON Schema for strict tools, and every argument is validated
+  // with zod in runTool anyway (a bad call comes back to the model as an error it can correct).
+  return tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
 }
 
 /** Validates the model's arguments, runs the tool, and never throws: a failure becomes an error result the model can explain. */
