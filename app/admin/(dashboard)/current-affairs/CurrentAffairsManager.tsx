@@ -364,7 +364,7 @@ export default function CurrentAffairsManager({ items: initialItems }: { items: 
               <input type="text" placeholder="e.g. PIB, The Hindu" value={form.sourceName} onChange={(e) => setForm({ ...form, sourceName: e.target.value })} className="w-full px-3.5 py-2 bg-[#FFF5F5] border border-[#F3DCDD] rounded-xl text-sm font-semibold" />
             </FormField>
             <FormField label="Author">
-              <input type="text" placeholder="e.g. Team Gyanam" value={form.author} onChange={(e) => setForm({ ...form, author: e.target.value })} className="w-full px-3.5 py-2 bg-[#FFF5F5] border border-[#F3DCDD] rounded-xl text-sm font-semibold" />
+              <input type="text" placeholder="e.g. Team Gyanm" value={form.author} onChange={(e) => setForm({ ...form, author: e.target.value })} className="w-full px-3.5 py-2 bg-[#FFF5F5] border border-[#F3DCDD] rounded-xl text-sm font-semibold" />
             </FormField>
           </div>
           {error && <p className="text-xs font-semibold text-red-600">{error}</p>}

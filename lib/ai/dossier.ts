@@ -90,7 +90,7 @@ export async function buildStudentDossier(user: DossierUser): Promise<string> {
     ].filter(Boolean);
     if (habits.length) lines.push(`Study habits — ${habits.join('; ')}`);
 
-    lines.push(course ? `Enrolled in: ${course.title}` : 'Not enrolled in any Gyanam course yet');
+    lines.push(course ? `Enrolled in: ${course.title}` : 'Not enrolled in any Gyanm course yet');
 
     const planSubjects = savedPlanSubjects(planRow?.dailyScheduleBlocks);
     lines.push(

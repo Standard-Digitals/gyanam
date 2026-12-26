@@ -98,7 +98,7 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
     type: 'function',
     function: {
       name: 'get_course_info',
-      description: "The Gyanam course that fits the student's exam, with its real price. The ONLY source you may quote a price from. Call this when they ask about courses, fees or what to buy.",
+      description: "The Gyanm course that fits the student's exam, with its real price. The ONLY source you may quote a price from. Call this when they ask about courses, fees or what to buy.",
       parameters: noParams,
     },
   },
@@ -112,14 +112,14 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
   {
     type: 'function',
-    function: { name: 'get_centers', description: 'Where the Gyanam centers are.', parameters: noParams },
+    function: { name: 'get_centers', description: 'Where the Gyanm centers are.', parameters: noParams },
   },
   {
     type: 'function',
     function: {
       name: 'get_course_syllabus',
       description:
-        'The syllabus Gyanam actually teaches for the student\'s exam (chapters and topics of its course), straight from the database. Call this when the student asks for the syllabus, what is covered, or which topics to study — after search_knowledge, before falling back to your own general outline.',
+        'The syllabus Gyanm actually teaches for the student\'s exam (chapters and topics of its course), straight from the database. Call this when the student asks for the syllabus, what is covered, or which topics to study — after search_knowledge, before falling back to your own general outline.',
       parameters: noParams,
     },
   },
@@ -196,7 +196,7 @@ const TURN_RULES = [
   'HOW TO ANSWER THIS TURN:',
   '- Look at what the student said and answer THAT. If it needs real data about them or the institute, call the matching tool first and answer from its result — never guess scores, weak subjects, tests or batch details.',
   '- Prices and fees may only come from get_course_info. If you have not called it this turn, do not mention any amount.',
-  '- HOW YOU HANDLE QUESTIONS, in this order. (1) For a study doubt, or any specific question about batches, courses, fees or eligibility, call search_knowledge first. If an approved answer really fits, use it and say it is what the Gyanam team confirmed (say "team", never name faculty or a person). (2) If there is none, answer at your own level ONLY what you can responsibly say: general guidance, a hint on approach, study habits. (3) If the question is a DECISION that depends on the situation of the student (which batch or course should I join, is this right for me, fees or eligibility) or a specific question you cannot verify, do NOT guess or decide for them: share any general framing you are sure of, then raise it with a human — escalate_to_faculty with type decision (counselling team) or subject_doubt (faculty) — once you have what they need to answer. For a DECISION do not interrogate the student or ask vague questions like "what guidance do you want?" — the counselling team receives their profile with the ticket. If you already know their exam, call escalate_to_faculty with type decision RIGHT AWAY, after one short line of general framing (it depends on things like their level, the time left and how they like to learn); only if their exam is unknown ask for that one thing first. Never answer a decision with generic filler instead of raising it. Say who will reply and that the reply will come in this chat.',
+  '- HOW YOU HANDLE QUESTIONS, in this order. (1) For a study doubt, or any specific question about batches, courses, fees or eligibility, call search_knowledge first. If an approved answer really fits, use it and say it is what the Gyanm team confirmed (say "team", never name faculty or a person). (2) If there is none, answer at your own level ONLY what you can responsibly say: general guidance, a hint on approach, study habits. (3) If the question is a DECISION that depends on the situation of the student (which batch or course should I join, is this right for me, fees or eligibility) or a specific question you cannot verify, do NOT guess or decide for them: share any general framing you are sure of, then raise it with a human — escalate_to_faculty with type decision (counselling team) or subject_doubt (faculty) — once you have what they need to answer. For a DECISION do not interrogate the student or ask vague questions like "what guidance do you want?" — the counselling team receives their profile with the ticket. If you already know their exam, call escalate_to_faculty with type decision RIGHT AWAY, after one short line of general framing (it depends on things like their level, the time left and how they like to learn); only if their exam is unknown ask for that one thing first. Never answer a decision with generic filler instead of raising it. Say who will reply and that the reply will come in this chat.',
   '- Doubts: give a short hint or the approach you are sure of, so the student can try it themselves. Do not teach a whole chapter, and do not state facts (current affairs, dates, syllabus details) you are not certain of. Call escalate_to_faculty only when a teacher is clearly needed, then tell the student faculty will reply.',
   '- Before you call escalate_to_faculty you must HAVE the actual question. If the student only says they do not understand "a ratio question" or "a topic" without giving the question itself, do not escalate yet: ask them to type or paste the exact question (and what they tried, if anything), and only escalate once you have it. A faculty member cannot answer "I do not understand a question".',
   '- STUDY PLANS AND ROUTINES: when the student asks for a plan, routine, schedule or timetable and you know their exam, deliver it straight away — do NOT interrogate them first and do NOT hand them to a guided flow. Take the exam from what you know, the hours from their profile (if unknown, assume 2 to 3 hours a day), and any subject they named (if they name one subject, the plan is about that one subject only). State your assumption in a line, give the plan (call create_study_plan so it is saved to their My Plan tab, and describe it), and then ask one question to refine it. Only if you do not know their exam at all, ask for that first.',
@@ -367,7 +367,7 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
   let suppliedPrice = false;
 
   // For a full answer the grounding is fetched here, in code, and put in front of the model — not
-  // left to the model to decide whether to call the tools. Left to chance, one run quoted Gyanam's
+  // left to the model to decide whether to call the tools. Left to chance, one run quoted Gyanm's
   // own syllabus and the next did not, and the answers drifted apart.
   if (mode !== 'SHORT') {
     const grab = async (name: 'get_course_syllabus' | 'search_knowledge', args: Record<string, unknown>) => {
@@ -380,7 +380,7 @@ export async function runMentorTurn({ dossier, text, history, tools }: MentorTur
     };
     const [syllabus, knowledge] = await Promise.all([grab('get_course_syllabus', {}), grab('search_knowledge', { query: text.slice(0, 300) })]);
     const parts: string[] = [];
-    if (syllabus?.text) parts.push(`GYANAM COURSE SYLLABUS (from the database):\n${syllabus.text}`);
+    if (syllabus?.text) parts.push(`GYANM COURSE SYLLABUS (from the database):\n${syllabus.text}`);
     if (knowledge?.suppliedPrice) {
       parts.push(`ANSWERS APPROVED BY THE TEAM FOR SIMILAR QUESTIONS:\n${knowledge.text}`);
       suppliedPrice = true;

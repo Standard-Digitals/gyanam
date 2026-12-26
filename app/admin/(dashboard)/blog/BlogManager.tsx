@@ -137,7 +137,7 @@ export default function BlogManager({ posts: initialPosts }: { posts: Blog[] }) 
             <FormField label="Author">
               <input
                 type="text"
-                placeholder="e.g. Team Gyanam"
+                placeholder="e.g. Team Gyanm"
                 value={form.author}
                 onChange={(e) => setForm({ ...form, author: e.target.value })}
                 className="w-full px-3.5 py-2 bg-[#FFF5F5] border border-[#F3DCDD] rounded-xl text-sm font-semibold"
