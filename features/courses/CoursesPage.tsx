@@ -2,8 +2,8 @@
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { EXAM_CATEGORIES } from '../../data/mockData';
 import { Course } from '../../types';
+import { buildFacets, filterCourses, formatCount, isKnownCategory, reviewSummary } from '../../lib/courseFilters';
 import { 
   Search, Filter, Star, Users, Clock, BookOpen, ArrowRight, CheckCircle, 
   PlayCircle, Download, ShieldCheck, Sparkles, Scale, X, Check, ChevronRight, 
@@ -28,7 +28,7 @@ export const CoursePage: React.FC<{ courses: Course[] }> = ({ courses }) => {
   // article's "Relevant for Exams" tags) pre-applies that exam filter on load.
   const categoryFromUrl = searchParams.get('category');
   const [selectedCategory, setSelectedCategory] = useState<string>(
-    categoryFromUrl && EXAM_CATEGORIES.some((c) => c.id === categoryFromUrl) ? categoryFromUrl : 'all'
+    isKnownCategory(categoryFromUrl, courses) ? categoryFromUrl : 'all'
   );
   const [selectedMode, setSelectedMode] = useState<string>('all');
   const [selectedLanguage, setSelectedLanguage] = useState<string>('all');
@@ -58,52 +58,17 @@ export const CoursePage: React.FC<{ courses: Course[] }> = ({ courses }) => {
     { id: 'offline', name: '🏫 Offline Campus' }
   ];
 
-  // Languages
-  const languages = [
-    { id: 'all', name: 'All Languages' },
-    { id: 'bilingual', name: 'Hindi + English' },
-    { id: 'assamese', name: 'Assamese + English' },
-    { id: 'english', name: 'English Only' }
-  ];
-
-  // Filtered & Sorted Courses
-  const filteredCourses = useMemo(() => {
-    return courses.filter(course => {
-      // Category filter
-      const matchesCat = selectedCategory === 'all' || course.category.includes(selectedCategory as Course['category'][number]);
-
-      // Language filter
-      let matchesLang = true;
-      if (selectedLanguage === 'bilingual') matchesLang = course.language.includes('Hindi');
-      else if (selectedLanguage === 'assamese') matchesLang = course.language.includes('Assamese');
-      else if (selectedLanguage === 'english') matchesLang = course.language === 'English';
-
-      // Price filter
-      let matchesPrice = true;
-      if (priceRange === 'under-2k') matchesPrice = course.discountPrice < 2000;
-      else if (priceRange === '2k-5k') matchesPrice = course.discountPrice >= 2000 && course.discountPrice <= 5000;
-      else if (priceRange === 'above-5k') matchesPrice = course.discountPrice > 5000;
-
-      // Search Query
-      const q = searchQuery.toLowerCase().trim();
-      const matchesSearch = !q || 
-        course.title.toLowerCase().includes(q) ||
-        course.targetExam.toLowerCase().includes(q) ||
-        course.category.some((cat) => cat.toLowerCase().includes(q)) ||
-        course.instructor.name.toLowerCase().includes(q);
-
-      return matchesCat && matchesLang && matchesPrice && matchesSearch;
-    }).sort((a, b) => {
-      if (sortBy === 'rating') return b.rating - a.rating;
-      if (sortBy === 'price-low') return a.discountPrice - b.discountPrice;
-      if (sortBy === 'discount') {
-        const discA = ((a.originalPrice - a.discountPrice) / a.originalPrice);
-        const discB = ((b.originalPrice - b.discountPrice) / b.originalPrice);
-        return discB - discA;
-      }
-      return (b.popular ? 1 : 0) - (a.popular ? 1 : 0) || b.studentsEnrolled - a.studentsEnrolled;
-    });
-  }, [courses, selectedCategory, selectedLanguage, priceRange, searchQuery, sortBy]);
+  // Filtering and the numbers next to each option come from the courses in the database
+  // (lib/courseFilters.ts). Nothing here is typed in by hand.
+  const filteredCourses = useMemo(
+    () => filterCourses(courses, { category: selectedCategory, language: selectedLanguage, fee: priceRange, search: searchQuery }, sortBy),
+    [courses, selectedCategory, selectedLanguage, priceRange, searchQuery, sortBy]
+  );
+  const facets = useMemo(
+    () => buildFacets(courses, { category: selectedCategory, language: selectedLanguage, fee: priceRange, search: searchQuery }),
+    [courses, selectedCategory, selectedLanguage, priceRange, searchQuery]
+  );
+  const reviews = useMemo(() => reviewSummary(courses), [courses]);
 
   // Coupon Applier
   const handleApplyCoupon = (e: React.FormEvent) => {
@@ -179,10 +144,14 @@ export const CoursePage: React.FC<{ courses: Course[] }> = ({ courses }) => {
               <CheckCircle className="w-4 h-4 text-emerald-400" />
               <span>100% TCS Updated Pattern</span>
             </div>
-            <div className="flex items-center gap-1.5 bg-white/10 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10">
-              <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-              <span>4.9/5 Rating (50k+ Reviews)</span>
-            </div>
+            {reviews && (
+              <div className="flex items-center gap-1.5 bg-white/10 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10">
+                <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                <span>
+                  {reviews.average.toFixed(1)}/5 Rating{reviews.totalReviews > 0 ? ` (${formatCount(reviews.totalReviews)} Reviews)` : ''}
+                </span>
+              </div>
+            )}
             <div className="flex items-center gap-1.5 bg-white/10 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10">
               <Video className="w-4 h-4 text-sky-400" />
               <span>Unlimited Recorded Replays</span>
@@ -208,7 +177,7 @@ export const CoursePage: React.FC<{ courses: Course[] }> = ({ courses }) => {
               <span>Filter by Exam Category</span>
             </div>
             <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
-              {EXAM_CATEGORIES.map(cat => {
+              {[{ id: 'all', name: 'All Exams', count: facets.totalAnyCategory }, ...facets.categories].map(cat => {
                 const isSelected = selectedCategory === cat.id;
                 return (
                   <button
@@ -224,7 +193,7 @@ export const CoursePage: React.FC<{ courses: Course[] }> = ({ courses }) => {
                     <span className={`px-2 py-0.5 rounded-full text-[10px] ${
                       isSelected ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'
                     }`}>
-                      {cat.count}
+                      {cat.count} {cat.count === 1 ? 'Course' : 'Courses'}
                     </span>
                   </button>
                 );
@@ -299,8 +268,9 @@ export const CoursePage: React.FC<{ courses: Course[] }> = ({ courses }) => {
                 onChange={e => setSelectedLanguage(e.target.value)}
                 className="w-full px-3 py-2.5 bg-[#FFF5F5] border border-[#F3DCDD] rounded-xl text-xs font-bold text-[#1F1A1C] focus:outline-none focus:border-[#C12223] cursor-pointer"
               >
-                {languages.map(l => (
-                  <option key={l.id} value={l.id}>{l.name}</option>
+                <option value="all">All Languages ({facets.totalAnyLanguage})</option>
+                {facets.languages.map(l => (
+                  <option key={l.value} value={l.value} disabled={l.count === 0 && selectedLanguage !== l.value}>{l.value} ({l.count})</option>
                 ))}
               </select>
             </div>
@@ -313,10 +283,10 @@ export const CoursePage: React.FC<{ courses: Course[] }> = ({ courses }) => {
                 onChange={e => setPriceRange(e.target.value)}
                 className="w-full px-3 py-2.5 bg-[#FFF5F5] border border-[#F3DCDD] rounded-xl text-xs font-bold text-[#1F1A1C] focus:outline-none focus:border-[#C12223] cursor-pointer"
               >
-                <option value="all">All Fee Ranges</option>
-                <option value="under-2k">Under ₹2,000</option>
-                <option value="2k-5k">₹2,000 - ₹5,000</option>
-                <option value="above-5k">Above ₹5,000</option>
+                <option value="all">All Fee Ranges ({facets.totalAnyFee})</option>
+                {facets.fees.map(b => (
+                  <option key={b.id} value={b.id} disabled={b.count === 0 && priceRange !== b.id}>{b.label} ({b.count})</option>
+                ))}
               </select>
             </div>
 
