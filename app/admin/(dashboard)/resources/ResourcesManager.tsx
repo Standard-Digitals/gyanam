@@ -252,7 +252,7 @@ export default function ResourcesManager({ resources: initialResources }: { reso
                   <input type="number" placeholder="Shown struck-through" value={form.originalPrice} onChange={(e) => setForm({ ...form, originalPrice: e.target.value })} className="w-full px-3.5 py-2 bg-[#FFF5F5] border border-[#F3DCDD] rounded-xl text-sm font-semibold" />
                 </FormField>
                 <FormField label="Author (optional)">
-                  <input type="text" placeholder="e.g. Gyanam Editorial Team" value={form.author} onChange={(e) => setForm({ ...form, author: e.target.value })} className="w-full px-3.5 py-2 bg-[#FFF5F5] border border-[#F3DCDD] rounded-xl text-sm font-semibold" />
+                  <input type="text" placeholder="e.g. Gyanm Editorial Team" value={form.author} onChange={(e) => setForm({ ...form, author: e.target.value })} className="w-full px-3.5 py-2 bg-[#FFF5F5] border border-[#F3DCDD] rounded-xl text-sm font-semibold" />
                 </FormField>
               </div>
               <TargetExamsField value={form.targetExams} onChange={(next) => setForm({ ...form, targetExams: next })} />

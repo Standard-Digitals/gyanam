@@ -15,7 +15,7 @@ export const WhyGyanam: React.FC = () => {
   const totalSavings = totalOfflineCost - gyanamCourseFee;
 
   return (
-    <section id="why-gyanam" className="py-20 bg-[#FFF5F5] relative overflow-hidden">
+    <section id="why-gyanm" className="py-20 bg-[#FFF5F5] relative overflow-hidden">
       <div className="max-w-[1320px] mx-auto px-4 sm:px-6">
         
         {/* Header */}

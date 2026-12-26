@@ -37,7 +37,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             G
           </div>
           <div className="min-w-0">
-            <p className="font-heading font-black text-sm text-[#1F1A1C] leading-tight truncate">Gyanam</p>
+            <p className="font-heading font-black text-sm text-[#1F1A1C] leading-tight truncate">Gyanm</p>
             <p className="text-[10px] font-plexmono uppercase tracking-wider text-[#8A7A7B] leading-tight">My Dashboard</p>
           </div>
         </div>

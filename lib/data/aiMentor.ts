@@ -1355,7 +1355,7 @@ const HANDOFF_TRIGGER_TEXT: Record<HandoffFlow, string> = {
   COUNSELLOR: 'Talk to a counsellor',
 };
 
-const CENTERS_TEXT = 'Gyanam centers: Chandigarh, Guwahati, New Delhi and Assam.';
+const CENTERS_TEXT = 'Gyanm centers: Chandigarh, Guwahati, New Delhi and Assam.';
 
 /** The tools the AI mentor can call — each one is an existing, deterministic data function, so
  * every number and name in an AI reply comes from the database, not from the model's memory. */
@@ -1501,13 +1501,13 @@ function buildMentorTools(user: {
     get_centers: async () => ({ text: CENTERS_TEXT }),
 
     get_course_syllabus: async () => {
-      // The curriculum of the Gyanam course for this student's exam — what Gyanam actually teaches,
+      // The curriculum of the Gyanm course for this student's exam — what Gyanm actually teaches,
       // straight from the database, so it can be quoted without the model guessing.
       const course = user.targetExam
         ? await prisma.course.findFirst({ where: { targetExam: { contains: user.targetExam, mode: 'insensitive' } }, select: { id: true, title: true } })
         : null;
       if (!course) {
-        return { text: 'There is no Gyanam course syllabus on file for this exam, so there is nothing to quote from the database.' };
+        return { text: 'There is no Gyanm course syllabus on file for this exam, so there is nothing to quote from the database.' };
       }
       const chapters = await prisma.chapter.findMany({ where: { courseId: course.id }, orderBy: { order: 'asc' }, take: 30, select: { id: true, title: true } });
       if (chapters.length === 0) {
@@ -1520,8 +1520,8 @@ function buildMentorTools(user: {
       });
       return {
         text:
-          `Syllabus covered in Gyanam's "${course.title}" course (this is what Gyanam teaches for this exam):\n${lines.join('\n')}\n` +
-          'Present it in a short, readable form in the student\'s language. Say it is the Gyanam course coverage; for the official exam notification they should check the exam body\'s site.',
+          `Syllabus covered in Gyanm's "${course.title}" course (this is what Gyanm teaches for this exam):\n${lines.join('\n')}\n` +
+          'Present it in a short, readable form in the student\'s language. Say it is the Gyanm course coverage; for the official exam notification they should check the exam body\'s site.',
       };
     },
 
@@ -1567,7 +1567,7 @@ function buildMentorTools(user: {
         suppliedPrice: true,
         text:
           'Answers approved by faculty/counsellors for similar questions (most relevant first). If one actually answers what the student asked, ' +
-          'base your reply on it, in the student\'s language, and say it is what the Gyanam team has confirmed — say "team" (in the student\'s language), never name faculty or a person, since you cannot know who wrote it. If none really fits their situation, ' +
+          'base your reply on it, in the student\'s language, and say it is what the Gyanm team has confirmed — say "team" (in the student\'s language), never name faculty or a person, since you cannot know who wrote it. If none really fits their situation, ' +
           'do not force it:\n' +
           matches.map((m, i) => `${i + 1}. [${m.kind}${m.subject ? `, ${m.subject}` : ''}] Q: ${m.question}\n   A: ${m.answer}`).join('\n'),
       };
