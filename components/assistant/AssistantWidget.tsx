@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Check, MessageCircle, Phone, RotateCcw, Send, ThumbsDown, ThumbsUp, X } from 'lucide-react';
 import type { Card, CourseCard } from '@/lib/assistant/types';
 import { parseSseBuffer } from '@/lib/assistant/sse';
+import { cleanBatchDate } from '@/lib/assistant/format';
 
 interface Props {
   name: string;
@@ -88,7 +89,7 @@ function CourseCardView({ card }: { card: CourseCard }) {
         <div>
           <span className="text-base font-black text-[#1F1A1C]">{rupees(card.price)}</span>
           {card.originalPrice > card.price && <span className="ml-1.5 text-[11px] text-[#9a9396] line-through">{rupees(card.originalPrice)}</span>}
-          <p className="text-[11px] text-[#6a6368]">Batch starts {card.startDate}</p>
+          <p className="text-[11px] text-[#6a6368]">Batch starts {cleanBatchDate(card.startDate)}</p>
         </div>
         <Link href={card.url} className="rounded-lg bg-[#C12223] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#A91C1D]">
           View course
