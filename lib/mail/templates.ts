@@ -28,15 +28,15 @@ export function trimTo(v: unknown, max: number): string {
 const BRAND = 'GYANAM Academy';
 
 function shell(title: string, bodyHtml: string, footerNote: string): string {
-  return `<!doctype html><html><body style="margin:0;padding:0;background:#f4f5f9;font-family:Arial,Helvetica,sans-serif;color:#1c2233;">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f5f9;padding:24px 12px;"><tr><td align="center">
+  return `<!doctype html><html><body style="margin:0;padding:0;background:#FFF5F5;font-family:Arial,Helvetica,sans-serif;color:#1F1A1C;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#FFF5F5;padding:24px 12px;"><tr><td align="center">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border-radius:10px;overflow:hidden;">
-<tr><td style="background:#3b4cca;color:#ffffff;padding:16px 24px;font-size:18px;font-weight:bold;">${esc(BRAND)}</td></tr>
+<tr><td style="background:#C12223;color:#ffffff;padding:16px 24px;font-size:18px;font-weight:bold;">${esc(BRAND)}</td></tr>
 <tr><td style="padding:24px;font-size:15px;line-height:1.55;">
 <h2 style="margin:0 0 12px;font-size:18px;">${esc(title)}</h2>
 ${bodyHtml}
 </td></tr>
-<tr><td style="padding:14px 24px;background:#f4f5f9;color:#667085;font-size:12px;">${esc(footerNote)}</td></tr>
+<tr><td style="padding:14px 24px;background:#FFF5F5;color:#667085;font-size:12px;">${esc(footerNote)}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 
@@ -59,7 +59,7 @@ export function adminNewLead(d: LeadData, siteUrl: string): RenderedMail {
   const link = `${siteUrl}/admin/leads`;
   return {
     subject: `New lead: ${oneLine(d.fullName, 50)} (${oneLine(d.source, 20)})`,
-    html: shell('New lead', `${r.html}<p><a href="${esc(link)}" style="color:#3b4cca;">Open leads in admin</a></p>`, ADMIN_FOOTER),
+    html: shell('New lead', `${r.html}<p><a href="${esc(link)}" style="color:#C12223;">Open leads in admin</a></p>`, ADMIN_FOOTER),
     text: `New lead\n\n${r.text}\n\nOpen: ${link}`,
   };
 }
@@ -70,7 +70,7 @@ export function adminNewTicket(d: TicketData, siteUrl: string): RenderedMail {
   const link = `${siteUrl}/admin/tickets`;
   return {
     subject: `New ticket ${oneLine(d.ticketNumber, 20)} (${oneLine(d.urgency, 20)}): ${oneLine(d.category, 40)}`,
-    html: shell('New support ticket', `${r.html}<p><a href="${esc(link)}" style="color:#3b4cca;">Open tickets in admin</a></p>`, ADMIN_FOOTER),
+    html: shell('New support ticket', `${r.html}<p><a href="${esc(link)}" style="color:#C12223;">Open tickets in admin</a></p>`, ADMIN_FOOTER),
     text: `New support ticket\n\n${r.text}\n\nOpen: ${link}`,
   };
 }
@@ -81,7 +81,7 @@ export function adminNewOrder(d: OrderData, siteUrl: string): RenderedMail {
   const link = `${siteUrl}/admin/orders`;
   return {
     subject: `New order ${oneLine(d.orderNumber, 20)}: Rs. ${d.grandTotal}`,
-    html: shell('New bookstore order', `${r.html}<p><a href="${esc(link)}" style="color:#3b4cca;">Open orders in admin</a></p>`, ADMIN_FOOTER),
+    html: shell('New bookstore order', `${r.html}<p><a href="${esc(link)}" style="color:#C12223;">Open orders in admin</a></p>`, ADMIN_FOOTER),
     text: `New bookstore order\n\n${r.text}\n\nOpen: ${link}`,
   };
 }
@@ -92,7 +92,7 @@ export function adminNewEnrollment(d: EnrollmentData, siteUrl: string): Rendered
   const link = `${siteUrl}/admin/enrollments`;
   return {
     subject: `New enrolment: ${oneLine(d.studentName, 40)} in ${oneLine(d.courseTitle, 50)}`,
-    html: shell('New enrolment', `${r.html}<p><a href="${esc(link)}" style="color:#3b4cca;">Open enrolments in admin</a></p>`, ADMIN_FOOTER),
+    html: shell('New enrolment', `${r.html}<p><a href="${esc(link)}" style="color:#C12223;">Open enrolments in admin</a></p>`, ADMIN_FOOTER),
     text: `New enrolment\n\n${r.text}\n\nOpen: ${link}`,
   };
 }
@@ -119,7 +119,7 @@ export function ticketCreated(d: { studentName: string; ticketNumber: string }):
 
 export function ticketReply(d: { studentName: string; ticketNumber: string; reply: string }): RenderedMail {
   const reply = trimTo(d.reply, 4000);
-  const body = `<p>Hello ${esc(oneLine(d.studentName, 60))},</p><p>Our faculty has replied to your ticket <strong>${esc(d.ticketNumber)}</strong>:</p><div style="border-left:4px solid #3b4cca;background:#f4f5f9;padding:10px 14px;white-space:pre-wrap;">${esc(reply)}</div><p>If you still have a doubt, reply to this email or raise a new ticket.</p>`;
+  const body = `<p>Hello ${esc(oneLine(d.studentName, 60))},</p><p>Our faculty has replied to your ticket <strong>${esc(d.ticketNumber)}</strong>:</p><div style="border-left:4px solid #C12223;background:#FFF5F5;padding:10px 14px;white-space:pre-wrap;">${esc(reply)}</div><p>If you still have a doubt, reply to this email or raise a new ticket.</p>`;
   return {
     subject: `Reply to your ticket ${oneLine(d.ticketNumber, 20)}`,
     html: shell('Our reply to your ticket', body, STUDENT_FOOTER),
@@ -140,7 +140,7 @@ export function orderConfirmation(d: OrderData): RenderedMail {
 export function enrollmentReceipt(d: { studentName: string; courseTitle: string; amountRupees: number | null }, siteUrl: string): RenderedMail {
   const link = `${siteUrl}/dashboard`;
   const r = rows([['Course', d.courseTitle], ['Amount paid', d.amountRupees === null ? null : `Rs. ${d.amountRupees}`]]);
-  const body = `<p>Hello ${esc(oneLine(d.studentName, 60))},</p><p>You are enrolled. Your payment was received.</p>${r.html}<p><a href="${esc(link)}" style="color:#3b4cca;">Go to your dashboard</a></p>`;
+  const body = `<p>Hello ${esc(oneLine(d.studentName, 60))},</p><p>You are enrolled. Your payment was received.</p>${r.html}<p><a href="${esc(link)}" style="color:#C12223;">Go to your dashboard</a></p>`;
   return {
     subject: `Enrolment confirmed: ${oneLine(d.courseTitle, 60)}`,
     html: shell('You are enrolled', body, STUDENT_FOOTER),
