@@ -237,3 +237,17 @@ test('purge: only old SENT and SKIPPED rows are deleted', async () => {
   assert.equal(gone, 1); // the SENT one
   assert.deepEqual(rows.map((r) => r.template), ['b']); // the QUEUED one stays
 });
+
+test('enqueue: a SKIPPED email does not use up the dedupe key (the real one can still be sent)', async () => {
+  const off = setup({ ...BASE_ENV, MAIL_ENABLED: '0' });
+  assert.equal(await off.q.enqueue({ template: 'lead_confirmation', to: 'a@x.com', mail, dedupeKey: 'public_confirm:a@x.com:h1' }), 'skipped');
+  assert.equal(off.rows[0]!.dedupeKey, null);
+  // same store, mail switched on: the same key is accepted
+  const clock = { now: new Date('2026-12-25T10:00:00.000Z') };
+  const { rows, store } = memoryStore(clock);
+  const sent: string[] = [];
+  const mk = (env: Record<string, string | undefined>) => createMailQueue(store, { sender: { send: async (_c, to) => { sent.push(to); return { providerId: 'x' }; } }, getConfig: () => loadMailConfig(env), now: () => clock.now, autoSend: false });
+  assert.equal(await mk({ ...BASE_ENV, MAIL_ENABLED: '0' }).enqueue({ template: 't', to: 'a@x.com', mail, dedupeKey: 'k' }), 'skipped');
+  assert.equal(await mk(BASE_ENV).enqueue({ template: 't', to: 'a@x.com', mail, dedupeKey: 'k' }), 'queued');
+  assert.deepEqual(rows.map((r) => r.status), ['SKIPPED', 'QUEUED']);
+});

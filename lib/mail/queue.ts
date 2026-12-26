@@ -103,7 +103,9 @@ export function createMailQueue(store: MailStore, deps: { sender?: MailSender; g
     else if (input.admin && (await store.countAdminSince(new Date(now().getTime() - 3_600_000))) >= cfg.adminHourlyCap) skipReason = `admin alert cap of ${cfg.adminHourlyCap} per hour reached`;
 
     try {
-      await store.create({ ...base, status: skipReason ? 'SKIPPED' : 'QUEUED', lastError: skipReason });
+      // A SKIPPED row keeps no dedupe key: otherwise an email skipped while mail was still off
+      // (or in test mode) would block the real one for the rest of the hour.
+      await store.create({ ...base, dedupeKey: skipReason ? null : base.dedupeKey, status: skipReason ? 'SKIPPED' : 'QUEUED', lastError: skipReason });
     } catch (err) {
       if ((err as { code?: string } | null)?.code === 'P2002') return 'duplicate';
       throw err;
