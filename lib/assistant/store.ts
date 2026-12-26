@@ -1,0 +1,107 @@
+import { prisma } from '@/lib/prisma';
+import { HISTORY_MESSAGES, type TokenUsage } from '@/lib/assistant/config';
+import type { ChatTurn } from '@/lib/assistant/types';
+
+/** Chat persistence. A conversation always belongs to one visitor id; anything else is treated as not found. */
+
+export async function getOrCreateConversation(opts: { conversationId?: string | null; visitorId: string; pageUrl?: string | null }): Promise<string> {
+  if (opts.conversationId) {
+    const existing = await prisma.assistantConversation.findFirst({ where: { id: opts.conversationId, visitorId: opts.visitorId }, select: { id: true } });
+    if (existing) return existing.id;
+  }
+  const created = await prisma.assistantConversation.create({
+    data: { visitorId: opts.visitorId, pageUrl: opts.pageUrl?.slice(0, 300) ?? null },
+    select: { id: true },
+  });
+  return created.id;
+}
+
+/** The id back if this conversation belongs to this visitor, otherwise null (nothing is created). */
+export async function ownedConversationId(conversationId: string, visitorId: string): Promise<string | null> {
+  const row = await prisma.assistantConversation.findFirst({ where: { id: conversationId, visitorId }, select: { id: true } });
+  return row?.id ?? null;
+}
+
+export async function loadHistory(conversationId: string, limit = HISTORY_MESSAGES): Promise<ChatTurn[]> {
+  const rows = await prisma.assistantMessage.findMany({
+    where: { conversationId },
+    orderBy: { createdAt: 'desc' },
+    take: limit,
+    select: { role: true, content: true },
+  });
+  return rows.reverse().map((r) => ({ role: r.role === 'assistant' ? 'assistant' : 'user', content: r.content }));
+}
+
+export async function saveUserMessage(conversationId: string, content: string): Promise<void> {
+  await prisma.$transaction([
+    prisma.assistantMessage.create({ data: { conversationId, role: 'user', content } }),
+    prisma.assistantConversation.update({ where: { id: conversationId }, data: { messageCount: { increment: 1 }, lastActiveAt: new Date() } }),
+  ]);
+}
+
+export async function saveAssistantMessage(
+  conversationId: string,
+  m: { content: string; toolCalls: { name: string; ok: boolean; ms: number }[]; model: string; usage: TokenUsage; latencyMs: number }
+): Promise<string> {
+  const [row] = await prisma.$transaction([
+    prisma.assistantMessage.create({
+      data: {
+        conversationId,
+        role: 'assistant',
+        content: m.content,
+        toolCalls: m.toolCalls.length > 0 ? m.toolCalls : undefined,
+        model: m.model,
+        inputTokens: m.usage.inputTokens,
+        outputTokens: m.usage.outputTokens,
+        cacheReadTokens: m.usage.cacheReadTokens,
+        cacheWriteTokens: m.usage.cacheWriteTokens,
+        latencyMs: m.latencyMs,
+      },
+      select: { id: true },
+    }),
+    prisma.assistantConversation.update({ where: { id: conversationId }, data: { messageCount: { increment: 1 }, lastActiveAt: new Date() } }),
+  ]);
+  return row.id;
+}
+
+export async function visibleHistory(conversationId: string, visitorId: string) {
+  const owned = await prisma.assistantConversation.findFirst({ where: { id: conversationId, visitorId }, select: { id: true } });
+  if (!owned) return null;
+  return prisma.assistantMessage.findMany({
+    where: { conversationId },
+    orderBy: { createdAt: 'asc' },
+    take: 60,
+    select: { id: true, role: true, content: true, feedback: true },
+  });
+}
+
+export async function setFeedback(messageId: string, visitorId: string, value: 1 | -1): Promise<boolean> {
+  const msg = await prisma.assistantMessage.findUnique({ where: { id: messageId }, select: { role: true, conversationId: true } });
+  if (!msg || msg.role !== 'assistant') return false;
+  const owned = await prisma.assistantConversation.findFirst({ where: { id: msg.conversationId, visitorId }, select: { id: true } });
+  if (!owned) return false;
+  await prisma.assistantMessage.update({ where: { id: messageId }, data: { feedback: value } });
+  return true;
+}
+
+export async function countVisitorMessagesToday(visitorId: string, now = new Date()): Promise<number> {
+  const startOfDay = new Date(now);
+  startOfDay.setHours(0, 0, 0, 0);
+  const convs = await prisma.assistantConversation.findMany({ where: { visitorId }, select: { id: true }, take: 200 });
+  if (convs.length === 0) return 0;
+  return prisma.assistantMessage.count({ where: { conversationId: { in: convs.map((c) => c.id) }, role: 'user', createdAt: { gte: startOfDay } } });
+}
+
+/** Tokens used by assistant replies since a moment, for the spend cap. */
+export async function tokensSince(since: Date): Promise<TokenUsage> {
+  const sum = await prisma.assistantMessage.aggregate({
+    where: { role: 'assistant', createdAt: { gte: since } },
+    _sum: { inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWriteTokens: true },
+  });
+  return {
+    inputTokens: sum._sum.inputTokens ?? 0,
+    outputTokens: sum._sum.outputTokens ?? 0,
+    cacheReadTokens: sum._sum.cacheReadTokens ?? 0,
+    cacheWriteTokens: sum._sum.cacheWriteTokens ?? 0,
+  };
+}

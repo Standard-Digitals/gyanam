@@ -8,9 +8,14 @@ import {
   Sparkles, Headphones, ShieldCheck, Globe, ExternalLink,
   BookOpen, User, PhoneCall, AlertCircle, X, ArrowRight
 } from 'lucide-react';
+import { CENTERS } from '@/lib/data/centers';
+import { FALLBACK_CONTACT, phoneToHref, type SiteContact } from '@/lib/siteContact';
 
 
-export default function ContactPage() {
+export default function ContactPage({ contact }: { contact?: SiteContact }) {
+  const helpline = contact?.phone ?? FALLBACK_CONTACT.phone;
+  const helplineHref = contact?.phoneHref ?? phoneToHref(FALLBACK_CONTACT.phone);
+  const supportEmail = contact?.email ?? FALLBACK_CONTACT.email;
   const router = useRouter();
 
   // Form State
@@ -71,9 +76,9 @@ export default function ContactPage() {
       icon: <PhoneCall className="w-6 h-6 text-[#C12223]" />,
       title: "Student Helpline Desk",
       desc: "Instant guidance for admissions & batch timings",
-      value: "+91 9117 34 34 34",
+      value: helpline,
       actionText: "Call Now",
-      actionHref: "tel:919117343434"
+      actionHref: helplineHref
     },
     {
       icon: <MessageSquare className="w-6 h-6 text-emerald-600" />,
@@ -87,9 +92,9 @@ export default function ContactPage() {
       icon: <Mail className="w-6 h-6 text-[#C12223]" />,
       title: "Email Support",
       desc: "For online course access, order tracking & inquiries",
-      value: "support@gyanam.co.in",
+      value: supportEmail,
       actionText: "Send Mail",
-      actionHref: "mailto:support@gyanam.co.in"
+      actionHref: `mailto:${supportEmail}`
     },
     {
       icon: <Clock className="w-6 h-6 text-[#C12223]" />,
@@ -101,58 +106,7 @@ export default function ContactPage() {
     }
   ];
 
-  const centersData = [
-    {
-      id: "chandigarh",
-      city: "Chandigarh (Head Office)",
-      address: "SCO 13-14-15, Sector 34-A, Near Sub City Centre, Chandigarh - 160022",
-      phone: "+91 9117 34 34 34",
-      email: "chandigarh@gyanam.co.in",
-      timing: "7:00 AM - 8:00 PM (Monday to Saturday)",
-      mapsUrl: "https://maps.google.com/?q=Sector+34A+Chandigarh",
-      facilities: ["CBT Computer Lab (120 Nodes)", "Library & Reading Room", "Publication & Bookstore", "1-on-1 Officer Doubt Counters"]
-    },
-    {
-      id: "guwahati",
-      city: "Guwahati (North-East Hub)",
-      address: "GS Road, Near Christian Basti Flyover, Opp. ABC Bus Stop, Guwahati, Assam - 781005",
-      phone: "+91 9117 35 35 35",
-      email: "guwahati@gyanam.co.in",
-      timing: "8:00 AM - 7:00 PM (Monday to Saturday)",
-      mapsUrl: "https://maps.google.com/?q=Christian+Basti+Guwahati",
-      facilities: ["Assam ADRE & APSC Wing", "Assamese Language Material Desk", "Speed Test Center"]
-    },
-    {
-      id: "delhi",
-      city: "New Delhi Center",
-      address: "2nd Floor, Kingsway Camp, Near GTB Nagar Metro Station Gate No. 1, New Delhi - 110009",
-      phone: "+91 9117 36 36 36",
-      email: "delhi@gyanam.co.in",
-      timing: "7:30 AM - 8:30 PM (Daily)",
-      mapsUrl: "https://maps.google.com/?q=Kingsway+Camp+GTB+Nagar+Delhi",
-      facilities: ["SSC CGL Special Speed Test Wing", "Civil Services Discussion Rooms", "Live Studio"]
-    },
-    {
-      id: "patiala",
-      city: "Patiala Academy",
-      address: "Leela Bhawan Chowk, Above State Bank of India, Patiala, Punjab - 147001",
-      phone: "+91 9117 37 37 37",
-      email: "patiala@gyanam.co.in",
-      timing: "8:00 AM - 7:00 PM (Monday to Saturday)",
-      mapsUrl: "https://maps.google.com/?q=Leela+Bhawan+Patiala",
-      facilities: ["Punjab State Exams Cell", "Physical Library", "Weekly Mock Test Center"]
-    },
-    {
-      id: "bathinda",
-      city: "Bathinda Branch",
-      address: "100 Feet Road, Near Gope Cinema, Bathinda, Punjab - 151001",
-      phone: "+91 9117 38 38 38",
-      email: "bathinda@gyanam.co.in",
-      timing: "8:00 AM - 7:00 PM (Mon-Sat)",
-      mapsUrl: "https://maps.google.com/?q=100+Feet+Road+Bathinda",
-      facilities: ["Bank PO Special Batch", "Physical Books Counter", "Doubt Desk"]
-    }
-  ];
+  const centersData = CENTERS;
 
   const contactFaqs = [
     {

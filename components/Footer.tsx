@@ -2,8 +2,9 @@
 import React from 'react';
 import { Phone, Mail, MapPin, Youtube, Instagram, Facebook, Send, ShieldCheck, Heart } from 'lucide-react';
 import { GyanamLogo } from '@/components/GyanamLogo';
+import type { SiteContact } from '@/lib/siteContact';
 
-export const Footer: React.FC = () => {
+export const Footer: React.FC<{ contact: SiteContact }> = ({ contact }) => {
   return (
     <footer className="bg-gradient-to-br from-[#8C1316] via-[#A6181B] to-[#7F1315] text-red-100/90 pt-16 pb-8 border-t border-red-500/30">
       <div className="max-w-[1320px] mx-auto px-4 sm:px-6">
@@ -22,11 +23,11 @@ export const Footer: React.FC = () => {
             </p>
 
             <div className="space-y-2 text-xs text-red-100 pt-2">
-              <a href="tel:9117343434" className="flex items-center gap-2 hover:text-white transition font-bold">
-                <Phone className="w-4 h-4 text-red-300" /> Student Helpline: 9117 34 34 34
+              <a href={contact.phoneHref} className="flex items-center gap-2 hover:text-white transition font-bold">
+                <Phone className="w-4 h-4 text-red-300" /> Student Helpline: {contact.phone}
               </a>
-              <a href="mailto:support@Gyanam.in" className="flex items-center gap-2 hover:text-white transition">
-                <Mail className="w-4 h-4 text-red-300" /> Support Email: support@Gyanam.in
+              <a href={`mailto:${contact.email}`} className="flex items-center gap-2 hover:text-white transition">
+                <Mail className="w-4 h-4 text-red-300" /> Support Email: {contact.email}
               </a>
               <div className="flex items-center gap-2 text-red-100/80">
                 <MapPin className="w-4 h-4 text-red-300" /> HQ: Chandigarh | Guwahati | New Delhi | Assam

@@ -52,6 +52,7 @@ enum LeadSource {
   CONTACT_FORM
   MENTORSHIP
   AI_MENTOR_CHAT
+  AI_ASSISTANT
 }
 
 enum LeadStatus {
@@ -72,6 +73,7 @@ model Lead {
   message    String?
   source     LeadSource
   status     LeadStatus @default(NEW)
+  conversationId String? // the website assistant chat this lead came from (AI_ASSISTANT leads)
   createdAt  DateTime   @default(now())
 
   @@index([createdAt])
@@ -325,7 +327,7 @@ model QuestionMistake {
 
 model SiteSettings {
   id            String   @id @default("default")
-  academyName   String   @default("GYANAM Academy")
+  academyName   String   @default("GYANM Academy")
   tagline       String   @default("Government Jobs Made Easy")
   supportEmail  String   @default("help@gyanam.in")
   supportPhone  String   @default("+91 98765 43210")
@@ -542,5 +544,43 @@ model MessageLog {
   sentAt        DateTime?
 
   @@index([status, nextAttemptAt])
+  @@index([createdAt])
+}
+
+// ---- Website / dashboard AI assistant (Phase 1: visitor advisor) ----
+// One row per chat. A visitor is identified by an httpOnly cookie id (no login needed); userId is
+// filled in once the chat belongs to a logged-in student (later phases).
+model AssistantConversation {
+  id           String   @id @default(cuid())
+  visitorId    String
+  userId       String?
+  mode         String   @default("visitor") // 'visitor' | 'student'
+  pageUrl      String? // the page the chat was started on
+  messageCount Int      @default(0)
+  createdAt    DateTime @default(now())
+  lastActiveAt DateTime @default(now())
+
+  @@index([visitorId])
+  @@index([lastActiveAt])
+}
+
+// Every turn of every chat. Only plain user/assistant text is stored (tool calls go in toolCalls as a
+// small audit trail); token counts feed the daily/monthly spend cap.
+model AssistantMessage {
+  id               String   @id @default(cuid())
+  conversationId   String
+  role             String // 'user' | 'assistant'
+  content          String
+  toolCalls        Json? // [{ name, ok, ms }] for the assistant turn that used tools
+  model            String?
+  inputTokens      Int?
+  outputTokens     Int?
+  cacheReadTokens  Int?
+  cacheWriteTokens Int?
+  latencyMs        Int?
+  feedback         Int? // 1 = helpful, -1 = not helpful
+  createdAt        DateTime @default(now())
+
+  @@index([conversationId, createdAt])
   @@index([createdAt])
 }

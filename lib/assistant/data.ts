@@ -1,0 +1,96 @@
+import { prisma } from '@/lib/prisma';
+import { isRazorpayConfigured } from '@/lib/razorpay';
+import { getSiteContact } from '@/lib/data/siteSettings';
+import type { AssistantData, MentorRow } from '@/lib/assistant/tools';
+import { mergeFaqs, type CourseRow, type FaqRow, type ResourceRow } from '@/lib/assistant/search';
+import type { Course as PrismaCourse } from '@prisma/client';
+import { HELPDESK_FAQS } from '@/data/helpdeskFaqs';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function toCourseRow(c: PrismaCourse): CourseRow {
+  return {
+    id: c.id,
+    slug: c.slug,
+    title: c.title,
+    category: c.category,
+    targetExam: c.targetExam,
+    badge: c.badge,
+    instructor: (c.instructor as CourseRow['instructor']) ?? null,
+    duration: c.duration,
+    lessonsCount: c.lessonsCount,
+    language: c.language,
+    originalPrice: c.originalPrice,
+    discountPrice: c.discountPrice,
+    features: c.features,
+    popular: c.popular,
+    studentsEnrolled: c.studentsEnrolled,
+    syllabusOverview: Array.isArray(c.syllabusOverview) ? (c.syllabusOverview as CourseRow['syllabusOverview']) : null,
+    startDate: c.startDate,
+  };
+}
+
+export const leadRef = (id: string) => `GYN-${id.slice(-6).toUpperCase()}`;
+
+/** The assistant's window onto our database. */
+export function prismaAssistantData(): AssistantData {
+  return {
+    async listCourses() {
+      return (await prisma.course.findMany({ orderBy: { createdAt: 'asc' } })).map(toCourseRow);
+    },
+    async getCourse(slugOrId) {
+      const c = await prisma.course.findFirst({ where: { OR: [{ slug: slugOrId }, { id: slugOrId }] } });
+      return c ? toCourseRow(c) : null;
+    },
+    async listMentors(): Promise<MentorRow[]> {
+      return prisma.mentor.findMany({
+        orderBy: { rating: 'desc' },
+        select: { name: true, title: true, subject: true, experienceYears: true, qualification: true, exRole: true },
+      });
+    },
+    async listFaqs(): Promise<FaqRow[]> {
+      const rows = await prisma.fAQItem.findMany({ orderBy: { createdAt: 'asc' } });
+      const admin: FaqRow[] = rows.map((f) => ({ id: f.id, category: f.category, question: f.question, answer: f.answer, tags: [], linkUrl: f.linkUrl }));
+      return mergeFaqs(admin, HELPDESK_FAQS.map((f) => ({ id: f.id, category: f.category, question: f.question, answer: f.answer, tags: f.tags, linkUrl: null })));
+    },
+    async listResources(): Promise<ResourceRow[]> {
+      const rows = await prisma.freeResource.findMany({
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, title: true, type: true, category: true, targetExams: true, price: true, language: true, description: true },
+      });
+      return rows;
+    },
+    async findOrder(orderNumber) {
+      return prisma.order.findUnique({
+        where: { orderNumber },
+        select: { orderNumber: true, mobile: true, orderStatus: true, paymentStatus: true, paymentMethod: true, grandTotal: true, createdAt: true },
+      });
+    },
+    async saveLead(input) {
+      // The same person asking twice in a day is one lead: add the new note to it instead of a second row.
+      const existing = await prisma.lead.findFirst({
+        where: { phone: input.phone, source: 'AI_ASSISTANT', createdAt: { gt: new Date(Date.now() - DAY_MS) } },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (existing) {
+        if (input.note && !existing.message?.includes(input.note)) {
+          await prisma.lead.update({ where: { id: existing.id }, data: { message: `${existing.message ?? ''}\n[Follow-up] ${input.note}`.trim() } });
+        }
+        return { refId: leadRef(existing.id), duplicate: true };
+      }
+      const lead = await prisma.lead.create({
+        data: {
+          fullName: input.fullName,
+          phone: input.phone,
+          targetExam: input.targetExam ?? undefined,
+          message: input.note ?? undefined,
+          source: 'AI_ASSISTANT',
+          conversationId: input.conversationId ?? undefined,
+        },
+      });
+      return { refId: leadRef(lead.id), duplicate: false };
+    },
+    contact: getSiteContact,
+    paymentsLive: isRazorpayConfigured,
+  };
+}

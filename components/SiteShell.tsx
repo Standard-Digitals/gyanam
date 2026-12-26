@@ -7,6 +7,7 @@ import { SearchModal } from '@/components/modals/SearchModal';
 import { AuthModal } from '@/components/modals/AuthModal';
 import { MentorshipModal } from '@/components/modals/MentorshipModal';
 import type { Course, CurrentAffairItem, FreeResource } from '@/types';
+import type { SiteContact } from '@/lib/siteContact';
 
 interface SiteShellProps {
   children: React.ReactNode;
@@ -15,9 +16,10 @@ interface SiteShellProps {
   resources: FreeResource[];
   user: { name: string | null; phone: string } | null;
   banners: { id: string; badge: string; message: string; link: string | null }[];
+  contact: SiteContact;
 }
 
-export function SiteShell({ children, courses, currentAffairs, resources, user, banners }: SiteShellProps) {
+export function SiteShell({ children, courses, currentAffairs, resources, user, banners, contact }: SiteShellProps) {
   const router = useRouter();
   const pathname = usePathname();
   const isDashboard = pathname?.startsWith('/dashboard') ?? false;
@@ -40,12 +42,13 @@ export function SiteShell({ children, courses, currentAffairs, resources, user, 
           onOpenMentorship={() => setMentorshipOpen(true)}
           user={user}
           banners={banners}
+          contact={contact}
         />
       )}
 
       <main>{children}</main>
 
-      {!isDashboard && <Footer />}
+      {!isDashboard && <Footer contact={contact} />}
 
       <SearchModal
         isOpen={searchOpen}

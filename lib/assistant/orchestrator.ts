@@ -1,0 +1,158 @@
+import type Anthropic from '@anthropic-ai/sdk';
+import { MAX_OUTPUT_TOKENS, MAX_TOOL_ROUNDS, chatEffort, chatModel, type TokenUsage } from '@/lib/assistant/config';
+import { reviewReply, type ReplyProblem } from '@/lib/assistant/guardrails';
+import { dynamicContext, visitorSystemPrompt } from '@/lib/assistant/prompt';
+import { runTool, toApiTools, type AssistantTool, type ToolContext } from '@/lib/assistant/tools';
+import type { Card, ChatTurn } from '@/lib/assistant/types';
+
+/**
+ * One assistant turn: the visitor's message goes to Claude with the tools; whenever Claude asks for a
+ * tool we run it (against our own database) and hand the result back, until it writes its answer. The
+ * answer is then checked in code (prices must have come from a tool, no claiming to be human) before
+ * anything is shown. A draft that fails gets one rewrite; if that fails too the visitor gets a safe line
+ * and a path to the team instead.
+ */
+
+/** The one method of the Anthropic client we use, so tests can stand in for it. */
+export interface MessagesApi {
+  create(params: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message>;
+}
+
+export interface TurnInput {
+  history: ChatTurn[];
+  userText: string;
+  pageUrl?: string | null;
+  assistantName: string;
+  tools: AssistantTool[];
+  toolContext: ToolContext;
+  api: MessagesApi;
+  /** Called when a tool starts, so the visitor can see what is happening. */
+  onStatus?: (label: string) => void;
+  now?: () => Date;
+}
+
+export interface TurnResult {
+  reply: string;
+  cards: Card[];
+  toolCalls: { name: string; ok: boolean; ms: number }[];
+  usage: TokenUsage;
+  model: string;
+  latencyMs: number;
+  /** Why the normal reply was replaced by a safe one, if it was. */
+  fallbackReason: 'refusal' | 'guardrail' | 'error' | 'empty' | null;
+}
+
+export const SAFE_FALLBACK_REPLY =
+  'Sorry, I could not put that together properly. Could I have our team call you back so they can help you directly? Share your name and mobile number and I will pass it on.';
+
+const REFUSAL_REPLY =
+  'I am not able to help with that one here. If you would like, our team can talk it through with you; just share your name and mobile number.';
+
+const addUsage = (total: TokenUsage, u: Anthropic.Usage) => {
+  total.inputTokens += u.input_tokens ?? 0;
+  total.outputTokens += u.output_tokens ?? 0;
+  total.cacheReadTokens += u.cache_read_input_tokens ?? 0;
+  total.cacheWriteTokens += u.cache_creation_input_tokens ?? 0;
+};
+
+const textOf = (content: Anthropic.ContentBlock[]) =>
+  content
+    .filter((b): b is Anthropic.TextBlock => b.type === 'text')
+    .map((b) => b.text)
+    .join('\n')
+    .trim();
+
+export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
+  const started = Date.now();
+  const model = chatModel();
+  const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  const toolCalls: TurnResult['toolCalls'] = [];
+  const cards: Card[] = [];
+  const toolResultTexts: string[] = [];
+  const toolsByName = new Map(input.tools.map((t) => [t.name, t]));
+  const apiTools = toApiTools(input.tools);
+  const today = (input.now?.() ?? new Date()).toISOString().slice(0, 10);
+
+  const system: Anthropic.TextBlockParam[] = [
+    { type: 'text', text: visitorSystemPrompt(input.assistantName), cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: dynamicContext({ today, pageUrl: input.pageUrl }) },
+  ];
+
+  const messages: Anthropic.MessageParam[] = [...input.history.map((t): Anthropic.MessageParam => ({ role: t.role, content: t.content })), { role: 'user', content: input.userText }];
+
+  const finish = (reply: string, fallbackReason: TurnResult['fallbackReason']): TurnResult => ({
+    reply,
+    cards: fallbackReason ? [] : dedupeCards(cards),
+    toolCalls,
+    usage,
+    model,
+    latencyMs: Date.now() - started,
+    fallbackReason,
+  });
+
+  let rewrites = 0;
+  try {
+    for (let round = 0; round <= MAX_TOOL_ROUNDS + 1; round++) {
+      // On the last round the tools stay listed (keeps the cached prefix intact) but may not be used, so the model has to answer.
+      const mustAnswer = round >= MAX_TOOL_ROUNDS;
+      const response = await input.api.create({
+        model,
+        max_tokens: MAX_OUTPUT_TOKENS,
+        system,
+        tools: apiTools,
+        tool_choice: mustAnswer ? { type: 'none' } : { type: 'auto' },
+        output_config: { effort: chatEffort() },
+        messages,
+      });
+      addUsage(usage, response.usage);
+
+      if (response.stop_reason === 'refusal') return finish(REFUSAL_REPLY, 'refusal');
+
+      if (response.stop_reason === 'tool_use' && !mustAnswer) {
+        messages.push({ role: 'assistant', content: response.content as Anthropic.ContentBlockParam[] });
+        const uses = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
+        const results = await Promise.all(
+          uses.map(async (use): Promise<Anthropic.ToolResultBlockParam> => {
+            const tool = toolsByName.get(use.name);
+            if (!tool) {
+              toolCalls.push({ name: use.name, ok: false, ms: 0 });
+              return { type: 'tool_result', tool_use_id: use.id, content: JSON.stringify({ error: `Unknown tool ${use.name}` }), is_error: true };
+            }
+            input.onStatus?.(tool.statusLabel);
+            const out = await runTool(tool, use.input, input.toolContext);
+            toolCalls.push({ name: tool.name, ok: !out.isError, ms: out.ms });
+            toolResultTexts.push(out.text);
+            if (out.cards) cards.push(...out.cards);
+            return { type: 'tool_result', tool_use_id: use.id, content: out.text, ...(out.isError ? { is_error: true } : {}) };
+          })
+        );
+        // All results of one assistant message go back together in a single user message.
+        messages.push({ role: 'user', content: results });
+        continue;
+      }
+
+      const draft = textOf(response.content);
+      const problems: ReplyProblem[] = reviewReply(draft, toolResultTexts, input.userText);
+      if (problems.length === 0) return finish(draft, null);
+
+      if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, problems.some((p) => p.code === 'empty') ? 'empty' : 'guardrail');
+      rewrites++;
+      messages.push({ role: 'assistant', content: draft || '(no reply)' });
+      messages.push({ role: 'user', content: `[Reviewer note, not from the visitor] ${problems.map((p) => p.fixInstruction).join(' ')}` });
+    }
+    return finish(SAFE_FALLBACK_REPLY, 'guardrail');
+  } catch (err) {
+    console.error(`[assistant] turn failed: ${err instanceof Error ? err.message : String(err)}`);
+    return finish(SAFE_FALLBACK_REPLY, 'error');
+  }
+}
+
+function dedupeCards(cards: Card[]): Card[] {
+  const seen = new Set<string>();
+  return cards.filter((c) => {
+    const key = `${c.kind}:${c.slug}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

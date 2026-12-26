@@ -35,3 +35,4 @@ tsconfig.tsbuildinfo
 
 # User-uploaded lecture videos (VPS-local, not part of source)
 public/uploads/
+assistant-eval-report.md

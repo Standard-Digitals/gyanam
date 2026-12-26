@@ -10,6 +10,9 @@ import { getAllCurrentAffairs } from '@/lib/data/currentAffairs';
 import { getAllFreeResources } from '@/lib/data/resources';
 import { getCurrentUserProfile } from '@/lib/currentUser';
 import { getActiveAnnouncementBanners } from '@/lib/data/announcements';
+import { getSiteContact } from '@/lib/data/siteSettings';
+import { AssistantWidget } from '@/components/assistant/AssistantWidget';
+import { assistantName, isAssistantEnabled } from '@/lib/assistant/config';
 
 export const metadata: Metadata = buildMetadata({
   title: SITE.tagline,
@@ -17,13 +20,15 @@ export const metadata: Metadata = buildMetadata({
 });
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const [courses, currentAffairs, resources, userProfile, banners] = await Promise.all([
+  const [courses, currentAffairs, resources, userProfile, banners, contact] = await Promise.all([
     getAllCourses(),
     getAllCurrentAffairs(),
     getAllFreeResources(),
     getCurrentUserProfile(),
     getActiveAnnouncementBanners(),
+    getSiteContact(),
   ]);
+  const assistantOn = isAssistantEnabled();
   const user = userProfile ? { name: userProfile.name, phone: userProfile.phone } : null;
   return (
     <html lang="en" suppressHydrationWarning>
@@ -34,8 +39,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         />
       </head>
       <body suppressHydrationWarning>
-        <SiteShell courses={courses} currentAffairs={currentAffairs} resources={resources} user={user} banners={banners}>{children}</SiteShell>
-              <ScrollToTop />
+        <SiteShell courses={courses} currentAffairs={currentAffairs} resources={resources} user={user} banners={banners} contact={contact}>{children}</SiteShell>
+              <ScrollToTop raised={assistantOn} />
+              {assistantOn && <AssistantWidget name={assistantName()} helpline={contact.phone} helplineHref={contact.phoneHref} />}
                     <FloatingQrWidget />
       </body>
     </html>

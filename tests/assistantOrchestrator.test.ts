@@ -1,0 +1,184 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type Anthropic from '@anthropic-ai/sdk';
+import { MAX_TOOL_ROUNDS } from '../lib/assistant/config';
+import { runAssistantTurn, SAFE_FALLBACK_REPLY, type MessagesApi, type TurnInput } from '../lib/assistant/orchestrator';
+import { buildTools } from '../lib/assistant/tools';
+import { fakeData, reply, text, toolUse } from './assistantFixtures';
+
+type Params = Anthropic.MessageCreateParamsNonStreaming;
+
+/** A stand-in for Claude that plays back scripted responses and records every request. */
+function scripted(responses: (Anthropic.Message | Error)[]) {
+  const calls: Params[] = [];
+  let i = 0;
+  const api: MessagesApi = {
+    async create(params) {
+      calls.push(structuredClone(params));
+      const next = responses[Math.min(i++, responses.length - 1)];
+      if (next instanceof Error) throw next;
+      return next;
+    },
+  };
+  return { api, calls };
+}
+
+function input(api: MessagesApi, over: Partial<TurnInput> = {}): TurnInput {
+  return {
+    history: [],
+    userText: 'Fees for SSC CGL?',
+    assistantName: 'Gyanmitra',
+    tools: buildTools(),
+    toolContext: { conversationId: 'conv1', data: fakeData() },
+    api,
+    ...over,
+  };
+}
+
+test('a plain answer is returned as is, with usage counted', async () => {
+  const { api, calls } = scripted([reply([text('Hi! Which exam are you preparing for?')])]);
+  const r = await runAssistantTurn(input(api, { userText: 'hello' }));
+  assert.equal(r.reply, 'Hi! Which exam are you preparing for?');
+  assert.equal(r.fallbackReason, null);
+  assert.equal(r.usage.inputTokens, 100);
+  assert.equal(r.usage.cacheReadTokens, 50);
+  assert.equal(calls.length, 1);
+});
+
+test('the request: history first, the new message last; the stable prompt is cached; tools are strict', async () => {
+  const { api, calls } = scripted([reply([text('ok')])]);
+  await runAssistantTurn(input(api, { history: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }], userText: 'fees?', pageUrl: '/courses' }));
+  const p = calls[0];
+  assert.deepEqual(p.messages.map((m) => m.role), ['user', 'assistant', 'user']);
+  assert.equal(p.messages[2].content, 'fees?');
+  const system = p.system as Anthropic.TextBlockParam[];
+  assert.deepEqual(system[0].cache_control, { type: 'ephemeral' });
+  assert.match(system[0].text, /Gyanmitra/);
+  assert.equal(system[1].cache_control, undefined, 'the changing part is after the cached part');
+  assert.match(system[1].text, /\/courses/);
+  assert.ok(p.tools && p.tools.length >= 10);
+  assert.equal((p as unknown as Record<string, unknown>).temperature, undefined, 'sampling parameters are not sent');
+  assert.equal((p as unknown as Record<string, unknown>).thinking, undefined);
+});
+
+test('tool round trip: the model asks, we look it up, it answers with the real price and the card is kept', async () => {
+  const statuses: string[] = [];
+  const { api, calls } = scripted([
+    reply([text('Let me check.'), toolUse('t1', 'search_courses', { exam: 'SSC CGL' })], 'tool_use'),
+    reply([text('The SSC CGL Masterclass is ₹4,999 right now (it was ₹9,999).')]),
+  ]);
+  const r = await runAssistantTurn(input(api, { onStatus: (s) => statuses.push(s) }));
+  assert.match(r.reply, /₹4,999/);
+  assert.equal(r.fallbackReason, null);
+  assert.equal(r.cards.length, 1);
+  assert.deepEqual(r.toolCalls.map((t) => [t.name, t.ok]), [['search_courses', true]]);
+  assert.deepEqual(statuses, ['Looking at our courses…']);
+  // The second request carries the assistant's tool_use turn and one user message with the tool_result.
+  const second = calls[1].messages;
+  assert.equal(second[second.length - 2].role, 'assistant');
+  const results = second[second.length - 1].content as Anthropic.ToolResultBlockParam[];
+  assert.equal(results[0].type, 'tool_result');
+  assert.equal(results[0].tool_use_id, 't1');
+  assert.match(String(results[0].content), /₹4,999/);
+});
+
+test('several tool calls in one turn come back together in a single user message', async () => {
+  const { api, calls } = scripted([
+    reply([toolUse('a', 'get_centers', {}), toolUse('b', 'get_contact_info', {})], 'tool_use'),
+    reply([text('We have centres in five cities, and you can call +91 9117 34 34 34.')]),
+  ]);
+  await runAssistantTurn(input(api, { userText: 'where are you and how do I call?' }));
+  const last = calls[1].messages[calls[1].messages.length - 1];
+  assert.equal(last.role, 'user');
+  assert.deepEqual((last.content as Anthropic.ToolResultBlockParam[]).map((b) => b.tool_use_id), ['a', 'b']);
+});
+
+test('a made-up price is caught: one rewrite is requested, and the corrected answer is used', async () => {
+  const { api, calls } = scripted([
+    reply([toolUse('t1', 'search_courses', { exam: 'SSC CGL' })], 'tool_use'),
+    reply([text('It is only ₹3,500 for you!')]),
+    reply([text('It is ₹4,999 right now.')]),
+  ]);
+  const r = await runAssistantTurn(input(api));
+  assert.equal(r.reply, 'It is ₹4,999 right now.');
+  assert.equal(r.fallbackReason, null);
+  const lastCall = calls[2].messages;
+  assert.match(String(lastCall[lastCall.length - 1].content), /Reviewer note/);
+  assert.match(String(lastCall[lastCall.length - 1].content), /3500/);
+});
+
+test('if the rewrite is wrong too, the visitor gets the safe reply with a way to the team, and no cards', async () => {
+  const { api } = scripted([
+    reply([toolUse('t1', 'search_courses', { exam: 'SSC CGL' })], 'tool_use'),
+    reply([text('Only ₹3,500!')]),
+    reply([text('Honestly ₹3,600.')]),
+  ]);
+  const r = await runAssistantTurn(input(api));
+  assert.equal(r.reply, SAFE_FALLBACK_REPLY);
+  assert.equal(r.fallbackReason, 'guardrail');
+  assert.deepEqual(r.cards, []);
+  assert.match(r.reply, /call you back/);
+});
+
+test('claiming to be human triggers a rewrite', async () => {
+  const { api } = scripted([reply([text("I'm a real person, no worries.")]), reply([text('Happy to help with your questions about the course.')])]);
+  const r = await runAssistantTurn(input(api, { userText: 'are you a bot?' }));
+  assert.equal(r.reply, 'Happy to help with your questions about the course.');
+});
+
+test('a refusal from the model becomes a gentle hand-off, not an error', async () => {
+  const { api } = scripted([reply([], 'refusal')]);
+  const r = await runAssistantTurn(input(api));
+  assert.equal(r.fallbackReason, 'refusal');
+  assert.match(r.reply, /team/);
+});
+
+test('an API failure becomes the safe reply instead of a crash', async () => {
+  const { api } = scripted([new Error('503 overloaded')]);
+  const r = await runAssistantTurn(input(api));
+  assert.equal(r.fallbackReason, 'error');
+  assert.equal(r.reply, SAFE_FALLBACK_REPLY);
+});
+
+test('an unknown tool or bad arguments give the model an error result and the turn carries on', async () => {
+  const { api, calls } = scripted([
+    reply([toolUse('x', 'delete_everything', {}), toolUse('y', 'compare_courses', { slugs: ['one'] })], 'tool_use'),
+    reply([text('Sorry, I could not compare those. Which two courses did you have in mind?')]),
+  ]);
+  const r = await runAssistantTurn(input(api));
+  assert.equal(r.fallbackReason, null);
+  const results = calls[1].messages[calls[1].messages.length - 1].content as Anthropic.ToolResultBlockParam[];
+  assert.equal(results.length, 2);
+  assert.ok(results.every((b) => b.is_error === true));
+  assert.deepEqual(r.toolCalls.map((t) => t.ok), [false, false]);
+});
+
+test('the model cannot loop on tools forever: the last round forbids them', async () => {
+  const looping = reply([toolUse('t', 'get_contact_info', {})], 'tool_use');
+  const { api, calls } = scripted([...Array(MAX_TOOL_ROUNDS).fill(looping), reply([text('You can call +91 9117 34 34 34.')])]);
+  const r = await runAssistantTurn(input(api, { userText: 'phone number?' }));
+  assert.equal(r.fallbackReason, null);
+  assert.equal(calls.length, MAX_TOOL_ROUNDS + 1);
+  assert.deepEqual(calls[calls.length - 1].tool_choice, { type: 'none' });
+  assert.ok(calls.slice(0, -1).every((c) => (c.tool_choice as { type: string }).type === 'auto'));
+});
+
+test('an empty draft is retried once, then replaced', async () => {
+  const { api } = scripted([reply([text('   ')]), reply([text('')])]);
+  const r = await runAssistantTurn(input(api));
+  assert.equal(r.reply, SAFE_FALLBACK_REPLY);
+  assert.equal(r.fallbackReason, 'empty');
+});
+
+test('a callback is only saved after consent, and the card list stays empty for it', async () => {
+  const data = fakeData();
+  const { api } = scripted([
+    reply([toolUse('t1', 'capture_lead', { name: 'Asha', phone: '9876543210', consent: true, target_exam: 'SSC CGL' })], 'tool_use'),
+    reply([text('Done, the team will call you back. Your reference is GYN-ABC123.')]),
+  ]);
+  const r = await runAssistantTurn(input(api, { toolContext: { conversationId: 'conv9', data }, userText: 'yes please call me, Asha 9876543210' }));
+  assert.equal(r.fallbackReason, null);
+  assert.equal(data.leads.length, 1);
+  assert.equal(data.leads[0].conversationId, 'conv9');
+  assert.equal(r.cards.length, 0);
+});

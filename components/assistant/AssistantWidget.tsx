@@ -1,0 +1,431 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { Check, MessageCircle, Phone, RotateCcw, Send, ThumbsDown, ThumbsUp, X } from 'lucide-react';
+import type { Card, CourseCard } from '@/lib/assistant/types';
+import { parseSseBuffer } from '@/lib/assistant/sse';
+
+interface Props {
+  name: string;
+  helpline: string;
+  helplineHref: string;
+}
+
+interface Msg {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  cards?: Card[];
+  /** Server id of an assistant message, once it is saved: needed for the thumbs. */
+  serverId?: string;
+  feedback?: 1 | -1;
+  kind?: 'text' | 'lead-form' | 'lead-done';
+  refId?: string;
+}
+
+const STORAGE_KEY = 'gyanm_assistant_conversation';
+const STARTERS = ['Find the right course for me', 'Course fees and offers', 'Where are your centres?', 'Talk to the team'];
+
+const uid = () => Math.random().toString(36).slice(2);
+const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+
+function readStored(): string | null {
+  try {
+    return sessionStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+function writeStored(id: string | null) {
+  try {
+    if (id) sessionStorage.setItem(STORAGE_KEY, id);
+    else sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // storage can be blocked; the chat still works for this page view
+  }
+}
+
+/** Plain text with the occasional site link made clickable. Anything the model wrote is shown as text, never as HTML. */
+function RichLine({ text }: { text: string }) {
+  const clean = text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#+\s*/gm, '');
+  const parts = clean.split(/(\/(?:courses|study-material|downloads|daily-quiz|current-affairs|contact|faq|about)[A-Za-z0-9/_-]*|https?:\/\/\S+)/g);
+  return (
+    <>
+      {parts.map((p, i) => {
+        if (/^\/(courses|study-material|downloads|daily-quiz|current-affairs|contact|faq|about)/.test(p)) {
+          return (
+            <Link key={i} href={p} className="underline decoration-[#C12223]/40 underline-offset-2 text-[#C12223] font-semibold">
+              {p}
+            </Link>
+          );
+        }
+        if (/^https?:\/\//.test(p)) {
+          return (
+            <a key={i} href={p} target="_blank" rel="noopener noreferrer" className="underline text-[#C12223] break-all">
+              {p}
+            </a>
+          );
+        }
+        return <React.Fragment key={i}>{p}</React.Fragment>;
+      })}
+    </>
+  );
+}
+
+function CourseCardView({ card }: { card: CourseCard }) {
+  return (
+    <div className="mt-2 rounded-xl border border-[#F3DCDD] bg-white p-3 shadow-sm">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[13px] font-bold leading-snug text-[#1F1A1C]">{card.title}</p>
+        {card.badge && <span className="shrink-0 rounded-full bg-[#FDEAE9] px-2 py-0.5 text-[10px] font-bold text-[#C12223]">{card.badge}</span>}
+      </div>
+      <p className="mt-1 text-[11px] text-[#6a6368]">
+        {card.exam} · {card.language} · {card.duration}
+      </p>
+      <div className="mt-2 flex items-end justify-between gap-2">
+        <div>
+          <span className="text-base font-black text-[#1F1A1C]">{rupees(card.price)}</span>
+          {card.originalPrice > card.price && <span className="ml-1.5 text-[11px] text-[#9a9396] line-through">{rupees(card.originalPrice)}</span>}
+          <p className="text-[11px] text-[#6a6368]">Batch starts {card.startDate}</p>
+        </div>
+        <Link href={card.url} className="rounded-lg bg-[#C12223] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#A91C1D]">
+          View course
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function LeadForm({ conversationId, onDone }: { conversationId: string | null; onDone: (name: string, refId: string) => void }) {
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [exam, setExam] = useState('');
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      const res = await fetch('/api/assistant/lead', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, phone, exam: exam || undefined, consent, conversationId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || 'Could not send your details. Please try again.');
+        return;
+      }
+      onDone(name.trim().split(/\s+/)[0], data.refId);
+    } catch {
+      setError('Could not send your details. Please check your connection.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const field = 'w-full rounded-lg border border-[#F3DCDD] bg-white px-3 py-2 text-[13px] text-[#1F1A1C] placeholder:text-[#a99fa3] focus:border-[#C12223] focus:outline-none focus:ring-2 focus:ring-[#C12223]/15';
+  return (
+    <form onSubmit={submit} className="mt-2 space-y-2 rounded-xl border border-[#F3DCDD] bg-white p-3 shadow-sm">
+      <p className="text-[13px] font-bold text-[#1F1A1C]">Our team will call you back</p>
+      <input className={field} placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={80} autoComplete="name" />
+      <input className={field} placeholder="10-digit mobile number" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} required inputMode="numeric" autoComplete="tel-national" />
+      <input className={field} placeholder="Exam you are preparing for (optional)" value={exam} onChange={(e) => setExam(e.target.value)} maxLength={80} />
+      <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-[#6a6368]">
+        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[#C12223]" required />
+        Yes, the Gyanm team may call me about this enquiry.
+      </label>
+      {error && <p className="text-[11px] font-semibold text-[#C12223]">{error}</p>}
+      <button type="submit" disabled={busy || !consent || phone.length !== 10 || name.trim().length < 2} className="w-full rounded-lg bg-[#C12223] py-2 text-[13px] font-bold text-white transition hover:bg-[#A91C1D] disabled:cursor-not-allowed disabled:opacity-50">
+        {busy ? 'Sending…' : 'Request a call back'}
+      </button>
+    </form>
+  );
+}
+
+export function AssistantWidget({ name, helpline, helplineHref }: Props) {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<Msg[]>([]);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState('');
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const restored = useRef(false);
+
+  const hidden = pathname.startsWith('/dashboard') || pathname.startsWith('/admin');
+
+  // Bring back the visible chat after a full page reload.
+  useEffect(() => {
+    if (restored.current || hidden) return;
+    restored.current = true;
+    const stored = readStored();
+    if (!stored) return;
+    setConversationId(stored);
+    fetch(`/api/assistant/chat?conversationId=${encodeURIComponent(stored)}`)
+      .then((r) => (r.ok ? r.json() : { messages: [] }))
+      .then((d: { messages: { id: string; role: 'user' | 'assistant'; content: string; feedback: number | null }[] }) => {
+        if (d.messages?.length) {
+          setMessages(d.messages.map((m) => ({ id: m.id, serverId: m.id, role: m.role, content: m.content, feedback: m.feedback === 1 ? 1 : m.feedback === -1 ? -1 : undefined })));
+        }
+      })
+      .catch(() => undefined);
+  }, [hidden]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+  }, [messages, status, open]);
+
+  useEffect(() => {
+    if (open) setTimeout(() => inputRef.current?.focus(), 50);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  const patchLast = useCallback((fn: (m: Msg) => Msg) => {
+    setMessages((prev) => {
+      if (prev.length === 0) return prev;
+      const copy = [...prev];
+      copy[copy.length - 1] = fn(copy[copy.length - 1]);
+      return copy;
+    });
+  }, []);
+
+  const addAssistantNote = (content: string) => setMessages((p) => [...p, { id: uid(), role: 'assistant', content }]);
+
+  const send = useCallback(
+    async (raw: string) => {
+      const text = raw.trim();
+      if (!text || sending) return;
+      if (text.toLowerCase() === 'talk to the team') {
+        setMessages((p) => [...p, { id: uid(), role: 'user', content: text }, { id: uid(), role: 'assistant', content: 'Of course. Leave your details and the team will call you back.', kind: 'lead-form' }]);
+        setInput('');
+        return;
+      }
+      setInput('');
+      setMessages((p) => [...p, { id: uid(), role: 'user', content: text }]);
+      setSending(true);
+      setStatus('');
+      let assistantStarted = false;
+      try {
+        const res = await fetch('/api/assistant/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text, conversationId, pageUrl: window.location.pathname }),
+        });
+        if (!res.ok || !res.body) {
+          const data = await res.json().catch(() => ({}));
+          addAssistantNote(data.error || `Sorry, the chat is not working right now. You can call us on ${helpline}.`);
+          return;
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parsed = parseSseBuffer(buffer);
+          buffer = parsed.rest;
+          for (const event of parsed.events) {
+            if (event.type === 'meta') {
+              setConversationId(event.conversationId);
+              writeStored(event.conversationId);
+            } else if (event.type === 'status') {
+              setStatus(event.label);
+            } else if (event.type === 'text') {
+              setStatus('');
+              if (!assistantStarted) {
+                assistantStarted = true;
+                setMessages((p) => [...p, { id: uid(), role: 'assistant', content: event.delta }]);
+              } else {
+                patchLast((m) => ({ ...m, content: m.content + event.delta }));
+              }
+            } else if (event.type === 'cards') {
+              patchLast((m) => ({ ...m, cards: event.cards }));
+            } else if (event.type === 'done') {
+              patchLast((m) => ({ ...m, serverId: event.messageId }));
+            } else if (event.type === 'error') {
+              if (assistantStarted) patchLast((m) => m);
+              else addAssistantNote(event.message);
+            }
+          }
+        }
+      } catch {
+        addAssistantNote(`I lost the connection for a moment. Please try again, or call us on ${helpline}.`);
+      } finally {
+        setSending(false);
+        setStatus('');
+      }
+    },
+    [conversationId, helpline, patchLast, sending]
+  );
+
+  const vote = async (m: Msg, value: 1 | -1) => {
+    if (!m.serverId || m.feedback) return;
+    setMessages((p) => p.map((x) => (x.id === m.id ? { ...x, feedback: value } : x)));
+    fetch('/api/assistant/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messageId: m.serverId, value }) }).catch(() => undefined);
+  };
+
+  const reset = () => {
+    setMessages([]);
+    setConversationId(null);
+    writeStored(null);
+    setInput('');
+  };
+
+  if (hidden) return null;
+
+  const showStarters = messages.length === 0;
+
+  return (
+    <>
+      {!open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`Chat with ${name}`}
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 rounded-full bg-[#C12223] py-2.5 pl-2.5 pr-4 text-white shadow-xl shadow-[#C12223]/30 transition hover:bg-[#A91C1D] hover:shadow-2xl focus:outline-none focus-visible:ring-4 focus-visible:ring-[#C12223]/30"
+        >
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15">
+            <MessageCircle className="h-5 w-5" />
+          </span>
+          <span className="hidden text-sm font-bold sm:block">Chat with us</span>
+        </button>
+      )}
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label={`Chat with ${name}`}
+          className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#FBF6F4] sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[34rem] sm:max-h-[calc(100vh-3rem)] sm:w-[24rem] sm:rounded-2xl sm:border sm:border-[#F3DCDD] sm:shadow-2xl"
+        >
+          <header className="flex items-center gap-3 bg-gradient-to-br from-[#8C1316] to-[#C12223] px-4 py-3 text-white">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-sm font-black">{name.charAt(0)}</span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-heading text-sm font-black leading-tight">{name}</p>
+              <p className="truncate text-[11px] text-white/80">Gyanm&apos;s digital mentor</p>
+            </div>
+            <button type="button" onClick={reset} aria-label="Start a new chat" title="New chat" className="rounded-lg p-2 text-white/80 transition hover:bg-white/10 hover:text-white">
+              <RotateCcw className="h-4 w-4" />
+            </button>
+            <button type="button" onClick={() => setOpen(false)} aria-label="Close chat" className="rounded-lg p-2 text-white/80 transition hover:bg-white/10 hover:text-white">
+              <X className="h-5 w-5" />
+            </button>
+          </header>
+
+          <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-3.5 py-4 [scrollbar-width:thin] [scrollbar-color:#E8C9CA_transparent]" aria-live="polite">
+            <div className="max-w-[88%] rounded-2xl rounded-bl-sm border border-[#F3DCDD] bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[#1F1A1C]">
+              Hi, I&apos;m {name}, Gyanm&apos;s digital mentor. Tell me which exam you are preparing for and I&apos;ll help you find the right course.
+            </div>
+
+            {messages.map((m) => (
+              <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex flex-col items-start'}>
+                {m.kind === 'lead-done' ? (
+                  <div className="flex max-w-[92%] items-start gap-2 rounded-2xl rounded-bl-sm border border-[#cfe8d6] bg-[#eaf6ee] px-3.5 py-2.5 text-[13px] text-[#1c5c33]">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{m.content}</span>
+                  </div>
+                ) : (
+                  <div className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed ${m.role === 'user' ? 'rounded-br-sm bg-[#C12223] text-white' : 'rounded-bl-sm border border-[#F3DCDD] bg-white text-[#1F1A1C]'}`}>
+                    {m.role === 'assistant' ? <RichLine text={m.content} /> : m.content}
+                  </div>
+                )}
+                {m.kind === 'lead-form' && (
+                  <div className="w-[92%]">
+                    <LeadForm
+                      conversationId={conversationId}
+                      onDone={(first, refId) =>
+                        setMessages((p) => [...p.filter((x) => x.id !== m.id), { id: uid(), role: 'assistant', kind: 'lead-done', content: `Thanks ${first}! Our team will call you back. Your reference is ${refId}.`, refId }])
+                      }
+                    />
+                  </div>
+                )}
+                {m.cards?.map((c) => (c.kind === 'course' ? <div key={c.slug} className="w-[92%]"><CourseCardView card={c} /></div> : null))}
+                {m.role === 'assistant' && m.serverId && !m.kind && (
+                  <div className="mt-1 flex items-center gap-1 pl-1 text-[#a99fa3]">
+                    <button type="button" onClick={() => vote(m, 1)} aria-label="Helpful" className={`rounded p-1 transition hover:text-[#1c7a3a] ${m.feedback === 1 ? 'text-[#1c7a3a]' : ''}`}>
+                      <ThumbsUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" onClick={() => vote(m, -1)} aria-label="Not helpful" className={`rounded p-1 transition hover:text-[#C12223] ${m.feedback === -1 ? 'text-[#C12223]' : ''}`}>
+                      <ThumbsDown className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {sending && (
+              <div className="flex flex-col items-start gap-1">
+                <div className="flex items-center gap-1 rounded-2xl rounded-bl-sm border border-[#F3DCDD] bg-white px-4 py-3" aria-label="Typing">
+                  {[0, 150, 300].map((d) => (
+                    <span key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#C12223]/60" style={{ animationDelay: `${d}ms` }} />
+                  ))}
+                </div>
+                {status && <p className="pl-1 text-[11px] text-[#9a9396]">{status}</p>}
+              </div>
+            )}
+
+            {showStarters && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {STARTERS.map((s) => (
+                  <button key={s} type="button" onClick={() => send(s)} className="rounded-full border border-[#E8C9CA] bg-white px-3 py-1.5 text-xs font-semibold text-[#C12223] transition hover:bg-[#FDEAE9]">
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-[#F3DCDD] bg-white px-3 pb-3 pt-2.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                send(input);
+              }}
+              className="flex items-end gap-2"
+            >
+              <textarea
+                ref={inputRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    send(input);
+                  }
+                }}
+                rows={1}
+                maxLength={1000}
+                placeholder="Type your question…"
+                aria-label="Your message"
+                className="max-h-28 min-h-[2.5rem] flex-1 resize-none rounded-xl border border-[#F3DCDD] bg-[#FFF9F8] px-3 py-2 text-[13.5px] text-[#1F1A1C] placeholder:text-[#a99fa3] focus:border-[#C12223] focus:outline-none focus:ring-2 focus:ring-[#C12223]/15"
+              />
+              <button type="submit" disabled={sending || !input.trim()} aria-label="Send message" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#C12223] text-white transition hover:bg-[#A91C1D] disabled:cursor-not-allowed disabled:opacity-40">
+                <Send className="h-4 w-4" />
+              </button>
+            </form>
+            <div className="mt-2 flex items-center justify-between text-[10.5px] text-[#9a9396]">
+              <span>AI-powered. Chats are saved to improve our service.</span>
+              <a href={helplineHref} className="flex items-center gap-1 font-semibold text-[#C12223]">
+                <Phone className="h-3 w-3" /> {helpline}
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GyanamLogo } from '@/components/GyanamLogo';
+import type { SiteContact } from '@/lib/siteContact';
 import { 
   Search, Phone, User, ArrowRight, Menu, X, Sparkles, Award, Shield, 
   ChevronDown, BookOpen, FileText, Download, GraduationCap, Newspaper, 
@@ -17,6 +18,7 @@ interface HeaderProps {
   onOpenMentorship: () => void;
   user: { name: string | null; phone: string } | null;
   banners: { id: string; badge: string; message: string; link: string | null }[];
+  contact: SiteContact;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -25,6 +27,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenMentorship,
   user,
   banners,
+  contact,
 }) => {
   const router = useRouter();
 
@@ -104,9 +107,9 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <div className="hidden md:flex items-center gap-5 text-red-100 text-xs shrink-0 font-medium">
-            <a href="tel:9117343434" className="flex items-center gap-1.5 hover:text-white transition">
+            <a href={contact.phoneHref} className="flex items-center gap-1.5 hover:text-white transition">
               <Phone className="w-3.5 h-3.5 text-amber-300" />
-              <span>Helpline: <strong className="text-white">9117 34 34 34</strong></span>
+              <span>Helpline: <strong className="text-white">{contact.phone}</strong></span>
             </a>
             <span className="text-white/20">|</span>
             <button

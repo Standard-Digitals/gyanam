@@ -1,0 +1,361 @@
+import type Anthropic from '@anthropic-ai/sdk';
+import { z } from 'zod';
+import { CENTERS } from '@/lib/data/centers';
+import { rankCourses, rankFaqs, rankResources, type CourseRow, type FaqRow, type ResourceRow } from '@/lib/assistant/search';
+import type { Card, CourseCard } from '@/lib/assistant/types';
+import type { SiteContact } from '@/lib/siteContact';
+
+/**
+ * What the assistant can look up or do for a website visitor. Each tool reads our own database (through
+ * `AssistantData`, which tests replace with a fake) and returns plain facts; the model never supplies a
+ * price, a date or a contact detail itself.
+ */
+
+export interface MentorRow {
+  name: string;
+  title: string;
+  subject: string;
+  experienceYears: number;
+  qualification: string;
+  exRole: string | null;
+}
+
+export interface OrderRow {
+  orderNumber: string;
+  mobile: string;
+  orderStatus: string;
+  paymentStatus: string;
+  paymentMethod: string;
+  grandTotal: number;
+  createdAt: Date;
+}
+
+export interface LeadInput {
+  fullName: string;
+  phone: string;
+  targetExam: string | null;
+  note: string | null;
+  conversationId: string | null;
+}
+
+export interface AssistantData {
+  listCourses(): Promise<CourseRow[]>;
+  getCourse(slugOrId: string): Promise<CourseRow | null>;
+  listMentors(): Promise<MentorRow[]>;
+  listFaqs(): Promise<FaqRow[]>;
+  listResources(): Promise<ResourceRow[]>;
+  findOrder(orderNumber: string): Promise<OrderRow | null>;
+  saveLead(input: LeadInput): Promise<{ refId: string; duplicate: boolean }>;
+  contact(): Promise<SiteContact>;
+  paymentsLive(): boolean;
+}
+
+export interface ToolContext {
+  conversationId: string;
+  data: AssistantData;
+}
+
+export interface ToolOutput {
+  /** What the model reads (compact JSON). */
+  text: string;
+  /** Shown to the visitor under the reply. */
+  cards?: Card[];
+  isError?: boolean;
+}
+
+export interface AssistantTool {
+  name: string;
+  /** Shown to the visitor while the tool runs. */
+  statusLabel: string;
+  description: string;
+  inputSchema: Anthropic.Tool['input_schema'];
+  schema: z.ZodType<Record<string, unknown>>;
+  run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput>;
+}
+
+const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+const json = (value: unknown): string => JSON.stringify(value);
+
+function courseUrl(c: Pick<CourseRow, 'slug' | 'id'>): string {
+  return `/courses/${c.slug || c.id}`;
+}
+
+function summarize(c: CourseRow) {
+  return {
+    slug: c.slug || c.id,
+    title: c.title,
+    exam: c.targetExam,
+    categories: c.category,
+    language: c.language,
+    duration: c.duration,
+    lessons: c.lessonsCount,
+    priceNow: rupees(c.discountPrice),
+    priceBefore: c.originalPrice > c.discountPrice ? rupees(c.originalPrice) : null,
+    youSave: c.originalPrice > c.discountPrice ? rupees(c.originalPrice - c.discountPrice) : null,
+    batchStarts: c.startDate,
+    badge: c.badge,
+    instructor: c.instructor?.name ?? null,
+    link: courseUrl(c),
+  };
+}
+
+function toCard(c: CourseRow): CourseCard {
+  return {
+    kind: 'course',
+    slug: c.slug || c.id,
+    title: c.title,
+    exam: c.targetExam,
+    language: c.language,
+    duration: c.duration,
+    price: c.discountPrice,
+    originalPrice: c.originalPrice,
+    startDate: c.startDate,
+    badge: c.badge ?? undefined,
+    url: courseUrl(c),
+  };
+}
+
+const str = (description: string) => ({ type: 'string', description }) as const;
+const obj = (properties: Record<string, unknown>, required: string[] = []): Anthropic.Tool['input_schema'] => ({
+  type: 'object',
+  properties,
+  required,
+  additionalProperties: false,
+});
+
+const lastTen = (digits: string) => digits.replace(/\D/g, '').slice(-10);
+
+export function buildTools(): AssistantTool[] {
+  return [
+    {
+      name: 'search_courses',
+      statusLabel: 'Looking at our courses…',
+      description:
+        'Find Gyanm courses that fit what the visitor wants. Use for "which course for X", "what do you have for Y", or any request to see courses. ' +
+        'Returns real prices and batch dates, and shows course cards to the visitor. Call it with whatever you know; leave unknown fields out.',
+      inputSchema: obj({
+        exam: str('The exam they are preparing for, e.g. "SSC CGL", "Banking", "Assam ADRE", "Railway NTPC".'),
+        query: str('Any other words that describe what they want, e.g. "crash course", "foundation".'),
+        language: str('Preferred language of teaching: "Hindi", "English", "Hinglish" or "Assamese".'),
+        max_price: { type: 'number', description: 'Their budget in rupees, only if they gave one.' },
+      }),
+      schema: z.object({ exam: z.string().optional(), query: z.string().optional(), language: z.string().optional(), max_price: z.number().positive().optional() }),
+      async run(args, ctx) {
+        const a = args as { exam?: string; query?: string; language?: string; max_price?: number };
+        const found = rankCourses(await ctx.data.listCourses(), { exam: a.exam, query: a.query, language: a.language, maxPrice: a.max_price });
+        if (found.length === 0) {
+          return { text: json({ courses: [], note: 'No course matched. Say so honestly, ask what exam they prepare for, or offer a callback from the team.' }) };
+        }
+        return { text: json({ courses: found.map(summarize) }), cards: found.map(toCard) };
+      },
+    },
+    {
+      name: 'get_course_details',
+      statusLabel: 'Checking the course details…',
+      description: 'Full details of one course: price, discount, batch start date, language, duration, what is included and the syllabus modules.',
+      inputSchema: obj({ slug: str('The course slug returned by search_courses.') }, ['slug']),
+      schema: z.object({ slug: z.string().min(1) }),
+      async run(args, ctx) {
+        const course = await ctx.data.getCourse(String(args.slug));
+        if (!course) return { text: json({ error: 'No course with that slug.' }), isError: true };
+        return {
+          text: json({
+            ...summarize(course),
+            includes: course.features,
+            syllabus: (course.syllabusOverview ?? []).slice(0, 10).map((m) => ({ module: m.module, topics: m.topics.slice(0, 8) })),
+          }),
+          cards: [toCard(course)],
+        };
+      },
+    },
+    {
+      name: 'compare_courses',
+      statusLabel: 'Comparing the courses…',
+      description: 'Compare two or three courses side by side (price, duration, language, batch start, what is included).',
+      inputSchema: obj({ slugs: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 3, description: 'Course slugs to compare.' } }, ['slugs']),
+      schema: z.object({ slugs: z.array(z.string().min(1)).min(2).max(3) }),
+      async run(args, ctx) {
+        const rows = (await Promise.all((args.slugs as string[]).map((s) => ctx.data.getCourse(s)))).filter((c): c is CourseRow => c !== null);
+        if (rows.length < 2) return { text: json({ error: 'Could not find at least two of those courses.' }), isError: true };
+        return { text: json({ courses: rows.map((c) => ({ ...summarize(c), includes: c.features.slice(0, 6) })) }), cards: rows.map(toCard) };
+      },
+    },
+    {
+      name: 'get_faculty',
+      statusLabel: 'Checking our faculty…',
+      description: 'Gyanm faculty and mentors: name, subject, experience and qualification. Optionally filter by subject.',
+      inputSchema: obj({ subject: str('A subject to filter by, e.g. "Reasoning", "Maths", "English".') }),
+      schema: z.object({ subject: z.string().optional() }),
+      async run(args, ctx) {
+        const all = await ctx.data.listMentors();
+        const subject = typeof args.subject === 'string' ? args.subject.toLowerCase() : '';
+        const rows = (subject ? all.filter((m) => m.subject.toLowerCase().includes(subject)) : all).slice(0, 8);
+        return { text: json({ faculty: rows.map((m) => ({ name: m.name, title: m.title, subject: m.subject, experienceYears: m.experienceYears, qualification: m.qualification, formerRole: m.exRole })) }) };
+      },
+    },
+    {
+      name: 'get_centers',
+      statusLabel: 'Looking up our centres…',
+      description: 'Gyanm physical centres: address, phone, timings and facilities. Optionally filter by city.',
+      inputSchema: obj({ city: str('A city name, e.g. "Guwahati".') }),
+      schema: z.object({ city: z.string().optional() }),
+      async run(args) {
+        const city = typeof args.city === 'string' ? args.city.toLowerCase() : '';
+        const rows = city ? CENTERS.filter((c) => `${c.city} ${c.address}`.toLowerCase().includes(city)) : CENTERS;
+        return {
+          text: json({
+            centers: rows.map((c) => ({ city: c.city, address: c.address, phone: c.phone, timing: c.timing, facilities: c.facilities, map: c.mapsUrl })),
+            note: rows.length === 0 ? 'No centre in that city. List the cities we do have.' : undefined,
+          }),
+        };
+      },
+    },
+    {
+      name: 'get_contact_info',
+      statusLabel: 'Getting our contact details…',
+      description: 'The academy\'s helpline number, support email and working hours.',
+      inputSchema: obj({}),
+      schema: z.object({}),
+      async run(_args, ctx) {
+        const c = await ctx.data.contact();
+        return { text: json({ helpline: c.phone, supportEmail: c.email, workingHours: c.hours }) };
+      },
+    },
+    {
+      name: 'search_faq',
+      statusLabel: 'Checking our help articles…',
+      description:
+        'Search Gyanm\'s official FAQs: admission process, live classes, recorded backups, mock tests, books and delivery, payments and EMI, refunds, app and login help. ' +
+        'Use it for any policy or "how does it work" question before answering.',
+      inputSchema: obj({ query: str('The visitor\'s question, in a few keywords.') }, ['query']),
+      schema: z.object({ query: z.string().min(2) }),
+      async run(args, ctx) {
+        const rows = rankFaqs(await ctx.data.listFaqs(), String(args.query));
+        if (rows.length === 0) return { text: json({ faqs: [], note: 'No official answer found. Do not guess; say you will have the team confirm.' }) };
+        return { text: json({ faqs: rows.map((f) => ({ topic: f.category, question: f.question, answer: f.answer.slice(0, 700) })) }) };
+      },
+    },
+    {
+      name: 'get_free_resources',
+      statusLabel: 'Finding free material…',
+      description: 'Study resources (PDFs, books, magazines) and the free things on the site. Say which are free and which are paid, using the price field.',
+      inputSchema: obj({ exam: str('Exam to filter by.'), query: str('Keywords, e.g. "current affairs", "quant formulas".') }),
+      schema: z.object({ exam: z.string().optional(), query: z.string().optional() }),
+      async run(args, ctx) {
+        const rows = rankResources(await ctx.data.listResources(), { exam: args.exam as string | undefined, query: args.query as string | undefined });
+        return {
+          text: json({
+            resources: rows.map((r) => ({ title: r.title, type: r.type, category: r.category, forExams: r.targetExams, free: r.price === null || r.price === 0, price: r.price ? rupees(r.price) : null, link: '/study-material' })),
+            alsoFree: [
+              { name: 'Daily quiz', link: '/daily-quiz' },
+              { name: 'Daily current affairs', link: '/current-affairs' },
+              { name: 'Free downloads', link: '/downloads' },
+            ],
+          }),
+        };
+      },
+    },
+    {
+      name: 'get_enroll_info',
+      statusLabel: 'Checking how to enrol…',
+      description: 'How a visitor joins a course: the link and the steps, and whether online payment is available right now. Use when they want to join or buy.',
+      inputSchema: obj({ slug: str('The course slug.') }, ['slug']),
+      schema: z.object({ slug: z.string().min(1) }),
+      async run(args, ctx) {
+        const course = await ctx.data.getCourse(String(args.slug));
+        if (!course) return { text: json({ error: 'No course with that slug.' }), isError: true };
+        const online = ctx.data.paymentsLive();
+        return {
+          text: json({
+            course: course.title,
+            priceNow: rupees(course.discountPrice),
+            link: courseUrl(course),
+            onlinePaymentAvailable: online,
+            steps: online
+              ? ['Open the course page (the card has the link).', 'Log in with your mobile number (you get an OTP).', 'Tap Enroll and pay securely online.', 'The course appears in your dashboard.']
+              : ['Open the course page (the card has the link).', 'Online payment is not switched on yet: offer a callback so the team can complete the admission with them.'],
+          }),
+          cards: [toCard(course)],
+        };
+      },
+    },
+    {
+      name: 'lookup_order',
+      statusLabel: 'Checking your order…',
+      description: 'Status of a bookstore order. Needs BOTH the order number (starts with GYN-) and the mobile number used for the order.',
+      inputSchema: obj({ order_number: str('e.g. GYN-123456'), phone: str('The 10-digit mobile number used for the order.') }, ['order_number', 'phone']),
+      schema: z.object({ order_number: z.string().min(4), phone: z.string().min(10) }),
+      async run(args, ctx) {
+        const order = await ctx.data.findOrder(String(args.order_number).trim().toUpperCase());
+        // The same answer whether the order is missing or the number does not match: nothing is revealed about other people's orders.
+        if (!order || lastTen(order.mobile) !== lastTen(String(args.phone))) {
+          return { text: json({ found: false, note: 'No order matches that order number and mobile number. Ask them to re-check both, or offer the helpline.' }) };
+        }
+        return {
+          text: json({
+            found: true,
+            orderNumber: order.orderNumber,
+            status: order.orderStatus,
+            payment: order.paymentStatus,
+            paymentMethod: order.paymentMethod,
+            total: rupees(order.grandTotal),
+            placedOn: order.createdAt.toISOString().slice(0, 10),
+          }),
+        };
+      },
+    },
+    {
+      name: 'capture_lead',
+      statusLabel: 'Passing your details to the team…',
+      description:
+        'Ask the team to call this visitor back. Only call it after the visitor has given their name and 10-digit mobile number AND agreed that the team may contact them (set consent true only then). ' +
+        'Never ask for more than name, mobile, exam.',
+      inputSchema: obj(
+        {
+          name: str('Visitor\'s name.'),
+          phone: str('10-digit Indian mobile number.'),
+          target_exam: str('The exam they prepare for, if known.'),
+          note: str('One line on what they want, e.g. "wants fees for SSC CGL batch".'),
+          consent: { type: 'boolean', description: 'True only if the visitor agreed to be contacted.' },
+        },
+        ['name', 'phone', 'consent']
+      ),
+      schema: z.object({ name: z.string(), phone: z.string(), target_exam: z.string().optional(), note: z.string().optional(), consent: z.boolean() }),
+      async run(args, ctx) {
+        if (args.consent !== true) return { text: json({ saved: false, reason: 'The visitor has not agreed to be contacted. Ask first.' }), isError: true };
+        const name = String(args.name).trim();
+        const phone = lastTen(String(args.phone));
+        if (name.length < 2) return { text: json({ saved: false, reason: 'Need the visitor\'s name.' }), isError: true };
+        if (!/^[6-9]\d{9}$/.test(phone)) return { text: json({ saved: false, reason: 'That is not a valid 10-digit Indian mobile number. Ask them to check it.' }), isError: true };
+        const result = await ctx.data.saveLead({
+          fullName: name.slice(0, 80),
+          phone,
+          targetExam: typeof args.target_exam === 'string' ? args.target_exam.slice(0, 80) : null,
+          note: typeof args.note === 'string' ? args.note.slice(0, 300) : null,
+          conversationId: ctx.conversationId,
+        });
+        return { text: json({ saved: true, reference: result.refId, alreadyHadYourRequest: result.duplicate, note: 'Tell them the team will call back; do not promise a time.' }) };
+      },
+    },
+  ];
+}
+
+export function toApiTools(tools: AssistantTool[]): Anthropic.Tool[] {
+  return tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema, strict: true }));
+}
+
+/** Validates the model's arguments, runs the tool, and never throws: a failure becomes an error result the model can explain. */
+export async function runTool(tool: AssistantTool, rawInput: unknown, ctx: ToolContext): Promise<ToolOutput & { ms: number }> {
+  const started = Date.now();
+  const parsed = tool.schema.safeParse(rawInput ?? {});
+  if (!parsed.success) {
+    return { text: json({ error: `Invalid arguments: ${parsed.error.issues[0]?.message ?? 'unknown'}` }), isError: true, ms: Date.now() - started };
+  }
+  try {
+    const out = await tool.run(parsed.data, ctx);
+    return { ...out, ms: Date.now() - started };
+  } catch (err) {
+    console.error(`[assistant] tool ${tool.name} failed: ${err instanceof Error ? err.message : String(err)}`);
+    return { text: json({ error: 'That lookup is not available right now. Say so briefly and offer the team callback.' }), isError: true, ms: Date.now() - started };
+  }
+}
