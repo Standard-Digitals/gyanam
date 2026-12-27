@@ -3,12 +3,16 @@ import LeadsTable from './LeadsTable';
 import { PageHeader } from '../_components/AdminUI';
 
 export default async function AdminLeadsPage() {
-  const leads = await prisma.lead.findMany({ orderBy: { createdAt: 'desc' } });
+  const [leads, admins] = await Promise.all([
+    prisma.lead.findMany({ orderBy: { createdAt: 'desc' } }),
+    prisma.adminUser.findMany({ select: { name: true, email: true }, orderBy: { createdAt: 'asc' } }),
+  ]);
 
   return (
     <div className="space-y-6">
       <PageHeader title="Leads Inbox" subtitle={`${leads.length} total`} />
       <LeadsTable
+        admins={admins.map((a) => ({ value: a.email, label: a.name?.trim() || a.email }))}
         leads={leads.map((l) => ({
           id: l.id,
           fullName: l.fullName,
@@ -19,6 +23,9 @@ export default async function AdminLeadsPage() {
           message: l.message,
           source: l.source,
           status: l.status,
+          assignedTo: l.assignedTo,
+          nextFollowUpAt: l.nextFollowUpAt ? l.nextFollowUpAt.toISOString().slice(0, 10) : null,
+          consentChannels: l.consentChannels,
           createdAt: l.createdAt.toISOString(),
         }))}
       />

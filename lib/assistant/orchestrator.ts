@@ -1,7 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { MAX_OUTPUT_TOKENS, MAX_TOOL_ROUNDS, chatEffort, chatModel, type TokenUsage } from '@/lib/assistant/config';
 import { reviewReply, type ReplyProblem } from '@/lib/assistant/guardrails';
-import { dynamicContext, visitorSystemPrompt } from '@/lib/assistant/prompt';
+import { dynamicContext, visitorSystemPrompt, type VisitorContext } from '@/lib/assistant/prompt';
 import { runTool, toApiTools, type AssistantTool, type ToolContext } from '@/lib/assistant/tools';
 import type { Card, ChatTurn, Choice } from '@/lib/assistant/types';
 
@@ -22,6 +22,7 @@ export interface TurnInput {
   history: ChatTurn[];
   userText: string;
   pageUrl?: string | null;
+  visitor?: VisitorContext;
   assistantName: string;
   tools: AssistantTool[];
   toolContext: ToolContext;
@@ -36,6 +37,8 @@ export interface TurnResult {
   cards: Card[];
   /** Quick-reply buttons for the closing question (the last offer_choices call of the turn). */
   choices: Choice[];
+  /** Set when the assistant saved the visitor's details this turn. */
+  profile: { name: string } | null;
   toolCalls: { name: string; ok: boolean; ms: number }[];
   usage: TokenUsage;
   model: string;
@@ -77,6 +80,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
   const toolCalls: TurnResult['toolCalls'] = [];
   const cardsByTool: { tool: string; cards: Card[] }[] = [];
   let choices: Choice[] = [];
+  let profile: { name: string } | null = null;
   const rejected: TurnResult['rejected'] = [];
   const reject = (text: string, stopReason: string | null, problems: ReplyProblem[]) => rejected.push({ text: text.slice(0, 600), stopReason, problems: problems.map((p) => p.code) });
   const toolResultTexts: string[] = [];
@@ -86,7 +90,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
 
   const system: Anthropic.TextBlockParam[] = [
     { type: 'text', text: visitorSystemPrompt(input.assistantName), cache_control: { type: 'ephemeral' } },
-    { type: 'text', text: dynamicContext({ today, pageUrl: input.pageUrl }) },
+    { type: 'text', text: dynamicContext({ today, pageUrl: input.pageUrl, visitor: input.visitor }) },
   ];
 
   const messages: Anthropic.MessageParam[] = [...input.history.map((t): Anthropic.MessageParam => ({ role: t.role, content: t.content })), { role: 'user', content: input.userText }];
@@ -95,6 +99,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
     reply,
     cards: fallbackReason ? [] : dedupeCards(selectCards(cardsByTool)),
     choices: fallbackReason ? [] : choices,
+    profile: fallbackReason ? null : profile,
     toolCalls,
     usage,
     model,
@@ -146,6 +151,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
             toolResultTexts.push(out.text);
             if (out.cards) cardsByTool.push({ tool: tool.name, cards: out.cards });
             if (out.choices) choices = out.choices;
+            if (out.profile) profile = out.profile;
             return { type: 'tool_result', tool_use_id: use.id, content: out.text, ...(out.isError ? { is_error: true } : {}) };
           })
         );

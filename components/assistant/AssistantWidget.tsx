@@ -7,6 +7,14 @@ import { Check, MessageCircle, Phone, RotateCcw, Send, ThumbsDown, ThumbsUp, X }
 import type { Card, Choice, CourseCard } from '@/lib/assistant/types';
 import { parseSseBuffer } from '@/lib/assistant/sse';
 import { cleanBatchDate } from '@/lib/assistant/format';
+import { CAPTURE_COPY, exitIntentEligible, firstName, greetingFor, shouldAskForContact, thanksMessage } from '@/lib/assistant/capture';
+
+type Variant = 'callback' | 'engage' | 'exit';
+interface Visitor {
+  name: string | null;
+  hasLead: boolean;
+  returning: boolean;
+}
 
 interface Props {
   name: string;
@@ -25,10 +33,14 @@ interface Msg {
   serverId?: string;
   feedback?: 1 | -1;
   kind?: 'text' | 'lead-form' | 'lead-done';
+  /** Which contact card a lead-form message is. */
+  variant?: Variant;
   refId?: string;
 }
 
 const STORAGE_KEY = 'gyanm_assistant_conversation';
+const ASKED_FLAG = 'gyanm_contact_asked';
+const EXIT_FLAG = 'gyanm_exit_shown';
 const STARTERS = ['Find the right course for me', 'Course fees and offers', 'Where are your centres?', 'Talk to the team'];
 
 const uid = () => Math.random().toString(36).slice(2);
@@ -49,6 +61,21 @@ function writeStored(id: string | null) {
     else sessionStorage.removeItem(STORAGE_KEY);
   } catch {
     // storage can be blocked; the chat still works for this page view
+  }
+}
+
+function readFlag(key: string): boolean {
+  try {
+    return sessionStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+function writeFlag(key: string) {
+  try {
+    sessionStorage.setItem(key, '1');
+  } catch {
+    // the card may then be offered again on this page view, which is harmless
   }
 }
 
@@ -103,9 +130,11 @@ function CourseCardView({ card }: { card: CourseCard }) {
   );
 }
 
-function LeadForm({ conversationId, onDone }: { conversationId: string | null; onDone: (name: string, refId: string) => void }) {
+function LeadForm({ variant, conversationId, onDone }: { variant: Variant; conversationId: string | null; onDone: (firstName: string, refId: string) => void }) {
+  const copy = CAPTURE_COPY[variant];
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [exam, setExam] = useState('');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -119,14 +148,14 @@ function LeadForm({ conversationId, onDone }: { conversationId: string | null; o
       const res = await fetch('/api/assistant/lead', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone, exam: exam || undefined, consent, conversationId }),
+        body: JSON.stringify({ name, phone, email: email.trim() || undefined, exam: exam || undefined, trigger: variant, consent, conversationId }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not send your details. Please try again.');
         return;
       }
-      onDone(name.trim().split(/\s+/)[0], data.refId);
+      onDone(data.firstName || firstName(name) || name.trim().split(/\s+/)[0], data.refId);
     } catch {
       setError('Could not send your details. Please check your connection.');
     } finally {
@@ -137,17 +166,19 @@ function LeadForm({ conversationId, onDone }: { conversationId: string | null; o
   const field = 'w-full rounded-lg border border-[#F3DCDD] bg-white px-3 py-2 text-[13px] text-[#1F1A1C] placeholder:text-[#a99fa3] focus:border-[#C12223] focus:outline-none focus:ring-2 focus:ring-[#C12223]/15';
   return (
     <form onSubmit={submit} className="mt-2 space-y-2 rounded-xl border border-[#F3DCDD] bg-white p-3 shadow-sm">
-      <p className="text-[13px] font-bold text-[#1F1A1C]">Our team will call you back</p>
+      <p className="text-[13px] font-bold text-[#1F1A1C]">{copy.title}</p>
+      <p className="text-[11.5px] leading-snug text-[#6a6368]">{copy.intro}</p>
       <input className={field} placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={80} autoComplete="name" />
       <input className={field} placeholder="10-digit mobile number" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} required inputMode="numeric" autoComplete="tel-national" />
+      <input className={field} type="email" placeholder="Email (optional)" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} autoComplete="email" />
       <input className={field} placeholder="Exam you are preparing for (optional)" value={exam} onChange={(e) => setExam(e.target.value)} maxLength={80} />
       <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-[#6a6368]">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[#C12223]" required />
-        Yes, the Gyanm team may call me about this enquiry.
+        Yes, Gyanm may contact me by call, WhatsApp, SMS or email about my enquiry and its courses.
       </label>
       {error && <p className="text-[11px] font-semibold text-[#C12223]">{error}</p>}
       <button type="submit" disabled={busy || !consent || phone.length !== 10 || name.trim().length < 2} className="w-full rounded-lg bg-[#C12223] py-2 text-[13px] font-bold text-white transition hover:bg-[#A91C1D] disabled:cursor-not-allowed disabled:opacity-50">
-        {busy ? 'Sending…' : 'Request a call back'}
+        {busy ? 'Sending…' : copy.button}
       </button>
     </form>
   );
@@ -164,8 +195,54 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const restored = useRef(false);
+  const [visitor, setVisitor] = useState<Visitor>({ name: null, hasLead: false, returning: false });
+  const hasLeadRef = useRef(false);
+  const userMessages = useRef(0);
+  const enteredAt = useRef(Date.now());
 
   const hidden = pathname.startsWith('/dashboard') || pathname.startsWith('/admin');
+
+  useEffect(() => {
+    hasLeadRef.current = visitor.hasLead;
+  }, [visitor.hasLead]);
+
+  // Who is this? Gives a first-time visitor their cookie id, and tells us whether to welcome them back by name.
+  useEffect(() => {
+    if (hidden) return;
+    fetch('/api/assistant/profile')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((p: Visitor | null) => {
+        if (p) setVisitor({ name: p.name ?? null, hasLead: Boolean(p.hasLead), returning: Boolean(p.returning) });
+      })
+      .catch(() => undefined);
+  }, [hidden]);
+
+  // About to leave: offer the contact card once, if they have been here a little while and have not left details.
+  useEffect(() => {
+    if (hidden) return;
+    let hiddenAt = 0;
+    const showExitCard = () => {
+      if (!exitIntentEligible({ secondsOnSite: (Date.now() - enteredAt.current) / 1000, hasLead: hasLeadRef.current, alreadyShown: readFlag(EXIT_FLAG) })) return;
+      writeFlag(EXIT_FLAG);
+      setOpen(true);
+      setMessages((p) => (p.some((m) => m.kind === 'lead-form') ? p : [...withoutChoices(p), { id: uid(), role: 'assistant', content: '', kind: 'lead-form', variant: 'exit' }]));
+    };
+    // Desktop: the pointer leaves through the top of the window (towards the tabs or the address bar).
+    const onMouseOut = (e: MouseEvent) => {
+      if (e.clientY <= 0 && !e.relatedTarget) showExitCard();
+    };
+    // Phone: they switched to another app or tab and have just come back.
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 3000 && window.matchMedia('(pointer: coarse)').matches) showExitCard();
+    };
+    document.addEventListener('mouseout', onMouseOut);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('mouseout', onMouseOut);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [hidden]);
 
   // Bring back the visible chat after a full page reload.
   useEffect(() => {
@@ -215,11 +292,12 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
       const text = raw.trim();
       if (!text || sending) return;
       if (text.toLowerCase() === 'talk to the team') {
-        setMessages((p) => [...withoutChoices(p), { id: uid(), role: 'user', content: text }, { id: uid(), role: 'assistant', content: 'Of course. Leave your details and the team will call you back.', kind: 'lead-form' }]);
+        setMessages((p) => [...withoutChoices(p), { id: uid(), role: 'user', content: text }, { id: uid(), role: 'assistant', content: 'Of course. Leave your details and the team will call you back.', kind: 'lead-form', variant: 'callback' }]);
         setInput('');
         return;
       }
       setInput('');
+      userMessages.current += 1;
       setMessages((p) => [...withoutChoices(p), { id: uid(), role: 'user', content: text }]);
       setSending(true);
       setStatus('');
@@ -271,6 +349,8 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
               patchLast((m) => ({ ...m, cards: event.cards }));
             } else if (event.type === 'choices') {
               patchLast((m) => ({ ...m, choices: event.choices }));
+            } else if (event.type === 'profile') {
+              setVisitor((v) => ({ ...v, name: event.name, hasLead: true }));
             } else if (event.type === 'done') {
               patchLast((m) => ({ ...m, serverId: event.messageId }));
             } else if (event.type === 'error') {
@@ -284,6 +364,11 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
       } finally {
         setSending(false);
         setStatus('');
+        // They have asked a couple of things and seen the chat is useful: this is the moment to offer a counsellor.
+        if (shouldAskForContact({ userMessages: userMessages.current, hasLead: hasLeadRef.current, alreadyAsked: readFlag(ASKED_FLAG) })) {
+          writeFlag(ASKED_FLAG);
+          setTimeout(() => setMessages((p) => (p.some((m) => m.kind === 'lead-form') ? p : [...p, { id: uid(), role: 'assistant', content: '', kind: 'lead-form', variant: 'engage' }])), 700);
+        }
       }
     },
     [conversationId, helpline, patchLast, sending]
@@ -300,6 +385,7 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
     setConversationId(null);
     writeStored(null);
     setInput('');
+    userMessages.current = 0;
   };
 
   if (hidden) return null;
@@ -344,7 +430,7 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
 
           <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-3.5 py-4 [scrollbar-width:thin] [scrollbar-color:#E8C9CA_transparent]" aria-live="polite">
             <div className="max-w-[88%] rounded-2xl rounded-bl-sm border border-[#F3DCDD] bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[#1F1A1C]">
-              Hi, I&apos;m {name}, Gyanm&apos;s digital mentor. Tell me which exam you are preparing for and I&apos;ll help you find the right course.
+              {greetingFor({ assistantName: name, name: visitor.name, returning: visitor.returning })}
             </div>
 
             {messages.map((m) => (
@@ -352,9 +438,11 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
                 {m.kind === 'lead-done' ? (
                   <div className="flex max-w-[92%] items-start gap-2 rounded-2xl rounded-bl-sm border border-[#cfe8d6] bg-[#eaf6ee] px-3.5 py-2.5 text-[13px] text-[#1c5c33]">
                     <Check className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{m.content}</span>
+                    <span>
+                      <RichLine text={m.content} />
+                    </span>
                   </div>
-                ) : (
+                ) : m.content === '' ? null : (
                   <div className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed ${m.role === 'user' ? 'rounded-br-sm bg-[#C12223] text-white' : 'rounded-bl-sm border border-[#F3DCDD] bg-white text-[#1F1A1C]'}`}>
                     {m.role === 'assistant' ? <RichLine text={m.content} /> : m.content}
                   </div>
@@ -362,10 +450,12 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
                 {m.kind === 'lead-form' && (
                   <div className="w-[92%]">
                     <LeadForm
+                      variant={m.variant ?? 'callback'}
                       conversationId={conversationId}
-                      onDone={(first, refId) =>
-                        setMessages((p) => [...p.filter((x) => x.id !== m.id), { id: uid(), role: 'assistant', kind: 'lead-done', content: `Thanks ${first}! Our team will call you back. Your reference is ${refId}.`, refId }])
-                      }
+                      onDone={(first, refId) => {
+                        setVisitor((v) => ({ ...v, name: first, hasLead: true }));
+                        setMessages((p) => [...p.filter((x) => x.id !== m.id), { id: uid(), role: 'assistant', kind: 'lead-done', content: thanksMessage(first, refId), refId }]);
+                      }}
                     />
                   </div>
                 )}

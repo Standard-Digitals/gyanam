@@ -1,0 +1,73 @@
+/**
+ * When and how the website chat asks a visitor for their name and number, and how it welcomes one who comes back.
+ * Plain functions with no I/O, so the rules are easy to test; the widget and the routes call them.
+ */
+
+/** A visitor who comes back after this long counts as a new visit (and so as "returning"). */
+export const VISIT_GAP_MS = 30 * 60 * 1000;
+
+export type CaptureTrigger = 'callback' | 'engage' | 'exit' | 'chat';
+
+/** What the visitor agrees to when they tick the box on the contact card. The wording on the card names the same four. */
+export const CONTACT_CHANNELS = ['call', 'whatsapp', 'sms', 'email'] as const;
+
+/** The first word of a name, cleaned so it is safe to show and safe to put in a prompt. Null if nothing usable is left. */
+export function firstName(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const cleaned = name.replace(/[^\p{L}\p{M} .'-]/gu, '').trim();
+  const first = cleaned.split(/\s+/)[0]?.slice(0, 30);
+  return first && first.length >= 2 ? first : null;
+}
+
+export function isNewVisit(lastSeen: Date, now: Date): boolean {
+  return now.getTime() - lastSeen.getTime() > VISIT_GAP_MS;
+}
+
+export function greetingFor(opts: { assistantName: string; name?: string | null; returning: boolean }): string {
+  const first = firstName(opts.name);
+  if (first && opts.returning) {
+    return `Welcome back, ${first}! Good to see you again. Is there something I can help with today, or shall we carry on with your exam preparation?`;
+  }
+  if (opts.returning) {
+    return `Welcome back! I'm ${opts.assistantName}, Gyanm's digital mentor. Tell me which exam you are preparing for and I'll help you find the right course.`;
+  }
+  return `Hi, I'm ${opts.assistantName}, Gyanm's digital mentor. Tell me which exam you are preparing for and I'll help you find the right course.`;
+}
+
+/** Ask once, after the visitor has asked a couple of things and so has seen the chat is useful. */
+export function shouldAskForContact(s: { userMessages: number; hasLead: boolean; alreadyAsked: boolean }): boolean {
+  return s.userMessages >= 2 && !s.hasLead && !s.alreadyAsked;
+}
+
+/** A visitor about to leave who has been here a little while, has not left details, and has not been asked on the way out already. */
+export function exitIntentEligible(s: { secondsOnSite: number; hasLead: boolean; alreadyShown: boolean }): boolean {
+  return s.secondsOnSite >= 15 && !s.hasLead && !s.alreadyShown;
+}
+
+export interface CaptureCopy {
+  title: string;
+  intro: string;
+  button: string;
+}
+
+export const CAPTURE_COPY: Record<'callback' | 'engage' | 'exit', CaptureCopy> = {
+  callback: {
+    title: 'Our team will call you back',
+    intro: 'Leave your details and a counsellor will call you.',
+    button: 'Request a call back',
+  },
+  engage: {
+    title: 'Want a counsellor to guide you personally?',
+    intro: 'Share your name and number and our counsellor will call you to plan your preparation. The free daily quiz and current affairs on the site are yours to use anytime.',
+    button: 'Yes, get a call',
+  },
+  exit: {
+    title: 'Before you go',
+    intro: 'Leave your name and number and a counsellor will call you with the right course for your exam. The daily quiz and current affairs on the site are free whenever you need them.',
+    button: 'Request a call',
+  },
+};
+
+export function thanksMessage(first: string, refId: string): string {
+  return `Thanks ${first}! Our counsellor will call you. Your reference is ${refId}. Meanwhile, the free daily quiz (/daily-quiz) and current affairs (/current-affairs) are open for you.`;
+}

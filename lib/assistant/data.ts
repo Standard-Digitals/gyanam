@@ -2,6 +2,9 @@ import { prisma } from '@/lib/prisma';
 import { isRazorpayConfigured } from '@/lib/razorpay';
 import { getSiteContact } from '@/lib/data/siteSettings';
 import type { AssistantData, MentorRow } from '@/lib/assistant/tools';
+import { cleanConsent, leadMessage } from '@/lib/assistant/leads';
+import { rememberVisitor } from '@/lib/assistant/profile';
+import { notifyNewLead } from '@/lib/mail/notify';
 import { mergeFaqs, type CourseRow, type FaqRow, type ResourceRow } from '@/lib/assistant/search';
 import type { Course as PrismaCourse } from '@prisma/client';
 import { HELPDESK_FAQS } from '@/data/helpdeskFaqs';
@@ -67,28 +70,40 @@ export function prismaAssistantData(): AssistantData {
       });
     },
     async saveLead(input) {
+      const consentChannels = cleanConsent(input.consentChannels, input.trigger);
       // The same person asking twice in a day is one lead: add the new note to it instead of a second row.
       const existing = await prisma.lead.findFirst({
         where: { phone: input.phone, source: 'AI_ASSISTANT', createdAt: { gt: new Date(Date.now() - DAY_MS) } },
         orderBy: { createdAt: 'desc' },
       });
       if (existing) {
-        if (input.note && !existing.message?.includes(input.note)) {
-          await prisma.lead.update({ where: { id: existing.id }, data: { message: `${existing.message ?? ''}\n[Follow-up] ${input.note}`.trim() } });
+        const note = leadMessage(input);
+        if (!existing.message?.includes(note)) {
+          await prisma.lead.update({ where: { id: existing.id }, data: { message: `${existing.message ?? ''}\n[Follow-up] ${note}`.trim() } });
         }
+        if (input.visitorId) await rememberVisitor(input.visitorId, { name: existing.fullName, phone: existing.phone, leadId: existing.id }).catch(() => undefined);
         return { refId: leadRef(existing.id), duplicate: true };
       }
+      const message = leadMessage(input);
       const lead = await prisma.lead.create({
         data: {
           fullName: input.fullName,
           phone: input.phone,
+          email: input.email ?? undefined,
           targetExam: input.targetExam ?? undefined,
-          message: input.note ?? undefined,
+          message,
           source: 'AI_ASSISTANT',
           conversationId: input.conversationId ?? undefined,
+          captureTrigger: input.trigger,
+          consentChannels,
+          consentAt: new Date(),
         },
       });
-      return { refId: leadRef(lead.id), duplicate: false };
+      const refId = leadRef(lead.id);
+      // Neither of these may fail the visitor's request: the lead is already saved.
+      if (input.visitorId) await rememberVisitor(input.visitorId, { name: lead.fullName, phone: lead.phone, leadId: lead.id }).catch((e) => console.error(`[assistant] could not remember visitor: ${e instanceof Error ? e.message : e}`));
+      await notifyNewLead({ id: lead.id, fullName: lead.fullName, phone: lead.phone, email: lead.email, targetExam: lead.targetExam, message, source: 'AI_ASSISTANT' }, refId);
+      return { refId, duplicate: false };
     },
     contact: getSiteContact,
     paymentsLive: isRazorpayConfigured,

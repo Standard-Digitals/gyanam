@@ -16,7 +16,16 @@ interface Lead {
   message: string | null;
   source: string;
   status: string;
+  assignedTo: string | null;
+  /** A calendar day, YYYY-MM-DD. */
+  nextFollowUpAt: string | null;
+  consentChannels: string[];
   createdAt: string;
+}
+
+interface AdminOption {
+  value: string;
+  label: string;
 }
 
 const STATUS_OPTIONS = ['NEW', 'CONTACTED', 'CONVERTED', 'CLOSED'];
@@ -36,15 +45,22 @@ const STATUS_DOTS: Record<string, string> = {
   CLOSED: 'bg-[#B7A9A9]',
 };
 
-export default function LeadsTable({ leads: initialLeads }: { leads: Lead[] }) {
+const today = () => new Date().toISOString().slice(0, 10);
+const isOpen = (l: Lead) => l.status === 'NEW' || l.status === 'CONTACTED';
+/** A follow-up that is today or overdue on a lead that is still open. */
+const isDue = (l: Lead) => isOpen(l) && l.nextFollowUpAt !== null && l.nextFollowUpAt <= today();
+
+export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lead[]; admins: AdminOption[] }) {
   const [leads, setLeads] = useState(initialLeads);
   const [statusFilter, setStatusFilter] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
   const [examFilter, setExamFilter] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [assignedFilter, setAssignedFilter] = useState('');
+  const [followUpFilter, setFollowUpFilter] = useState('');
 
-  const activeCount = (statusFilter ? 1 : 0) + (sourceFilter ? 1 : 0) + (examFilter ? 1 : 0) + (dateFrom || dateTo ? 1 : 0);
+  const activeCount = (statusFilter ? 1 : 0) + (sourceFilter ? 1 : 0) + (examFilter ? 1 : 0) + (dateFrom || dateTo ? 1 : 0) + (assignedFilter ? 1 : 0) + (followUpFilter ? 1 : 0);
 
   const examOptions = useMemo(
     () => [...new Set(leads.map((l) => l.targetExam).filter((e): e is string => Boolean(e)))].sort(),
@@ -56,12 +72,15 @@ export default function LeadsTable({ leads: initialLeads }: { leads: Lead[] }) {
       if (statusFilter && l.status !== statusFilter) return false;
       if (sourceFilter && l.source !== sourceFilter) return false;
       if (examFilter && l.targetExam !== examFilter) return false;
+      if (assignedFilter === '__none' ? l.assignedTo !== null : assignedFilter ? l.assignedTo !== assignedFilter : false) return false;
+      if (followUpFilter === 'due' && !isDue(l)) return false;
+      if (followUpFilter === 'none' && l.nextFollowUpAt !== null) return false;
       const day = l.createdAt.slice(0, 10);
       if (dateFrom && day < dateFrom) return false;
       if (dateTo && day > dateTo) return false;
       return true;
     });
-  }, [leads, statusFilter, sourceFilter, examFilter, dateFrom, dateTo]);
+  }, [leads, statusFilter, sourceFilter, examFilter, dateFrom, dateTo, assignedFilter, followUpFilter]);
 
   const clearFilters = () => {
     setStatusFilter('');
@@ -69,28 +88,31 @@ export default function LeadsTable({ leads: initialLeads }: { leads: Lead[] }) {
     setExamFilter('');
     setDateFrom('');
     setDateTo('');
+    setAssignedFilter('');
+    setFollowUpFilter('');
   };
 
   const handleExport = () => {
     downloadCsv(
       'leads.csv',
-      ['Name', 'Phone', 'Email', 'Exam', 'Notes', 'Source', 'Status', 'Date'],
-      filteredLeads.map((l) => [l.fullName, l.phone, l.email ?? '', l.targetExam ?? '', l.message ?? '', l.source, l.status, new Date(l.createdAt).toLocaleDateString()])
+      ['Name', 'Phone', 'Email', 'Exam', 'Notes', 'Source', 'Status', 'Assigned to', 'Next follow-up', 'Agreed to contact by', 'Date'],
+      filteredLeads.map((l) => [l.fullName, l.phone, l.email ?? '', l.targetExam ?? '', l.message ?? '', l.source, l.status, l.assignedTo ?? '', l.nextFollowUpAt ?? '', l.consentChannels.join(' '), new Date(l.createdAt).toLocaleDateString()])
     );
   };
 
-  const handleStatusChange = async (id: string, status: string) => {
-    setLeads((prev) => prev.map((l) => (l.id === id ? { ...l, status } : l)));
+  const patchLead = async (id: string, patch: Partial<Pick<Lead, 'status' | 'assignedTo' | 'nextFollowUpAt'>>) => {
+    setLeads((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
     try {
       await fetch(`/api/admin/leads/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify(patch),
       });
     } catch (err) {
-      console.error('Failed to update lead status', err);
+      console.error('Failed to update lead', err);
     }
   };
+  const handleStatusChange = (id: string, status: string) => patchLead(id, { status });
 
   return (
     <div className="space-y-4">
@@ -114,6 +136,18 @@ export default function LeadsTable({ leads: initialLeads }: { leads: Lead[] }) {
             onChange={setExamFilter}
             options={[{ label: 'All exams', value: '' }, ...examOptions.map((e) => ({ label: e, value: e }))]}
           />
+          <FilterSelect
+            label="Assigned to"
+            value={assignedFilter}
+            onChange={setAssignedFilter}
+            options={[{ label: 'Anyone', value: '' }, { label: 'Unassigned', value: '__none' }, ...admins.map((a) => ({ label: a.label, value: a.value }))]}
+          />
+          <FilterSelect
+            label="Follow-up"
+            value={followUpFilter}
+            onChange={setFollowUpFilter}
+            options={[{ label: 'Any', value: '' }, { label: 'Due today or overdue', value: 'due' }, { label: 'None set', value: 'none' }]}
+          />
           <DateRangeFields from={dateFrom} to={dateTo} onFromChange={setDateFrom} onToChange={setDateTo} />
         </FilterPopover>
         <button onClick={handleExport} className="flex items-center gap-2 px-3.5 py-2 bg-white border border-[#F3DCDD] rounded-xl text-xs font-bold text-[#1F1A1C] cursor-pointer">
@@ -132,6 +166,8 @@ export default function LeadsTable({ leads: initialLeads }: { leads: Lead[] }) {
               <th className="px-4 py-3">Notes</th>
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3">Date</th>
+              <th className="px-4 py-3">Assigned to</th>
+              <th className="px-4 py-3">Follow-up</th>
               <th className="px-4 py-3">Status</th>
             </tr>
           </thead>
@@ -139,11 +175,39 @@ export default function LeadsTable({ leads: initialLeads }: { leads: Lead[] }) {
             {filteredLeads.map((lead) => (
               <tr key={lead.id} className="border-b border-[#F3DCDD] last:border-0 hover:bg-[#FFF9F9] transition-colors">
                 <td className="px-4 py-3 font-semibold text-[#1F1A1C]">{lead.fullName}</td>
-                <td className="px-4 py-3 text-[#555555]">{lead.phone}</td>
+                <td className="px-4 py-3 text-[#555555]" title={lead.consentChannels.length ? `Agreed to be contacted by: ${lead.consentChannels.join(', ')}` : undefined}>
+                  {lead.phone}
+                  {lead.email && <span className="block text-[11px] text-[#888888]">{lead.email}</span>}
+                </td>
                 <td className="px-4 py-3 text-[#555555]">{lead.targetExam || '—'}</td>
                 <td className="px-4 py-3 text-[#555555] text-xs max-w-[220px] truncate" title={lead.message || ''}>{lead.message || '—'}</td>
                 <td className="px-4 py-3 text-[#555555] text-xs">{lead.source.replace(/_/g, ' ')}</td>
                 <td className="px-4 py-3 text-[#888888] text-xs">{new Date(lead.createdAt).toLocaleDateString()}</td>
+                <td className="px-4 py-3">
+                  <select
+                    value={lead.assignedTo ?? ''}
+                    onChange={(e) => patchLead(lead.id, { assignedTo: e.target.value || null })}
+                    aria-label={`Assign ${lead.fullName}`}
+                    className="max-w-[140px] rounded-lg border border-[#F3DCDD] bg-white px-2 py-1 text-xs text-[#1F1A1C] outline-none cursor-pointer"
+                  >
+                    <option value="">Unassigned</option>
+                    {lead.assignedTo && !admins.some((a) => a.value === lead.assignedTo) && <option value={lead.assignedTo}>{lead.assignedTo}</option>}
+                    {admins.map((a) => (
+                      <option key={a.value} value={a.value}>
+                        {a.label}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td className="px-4 py-3">
+                  <input
+                    type="date"
+                    value={lead.nextFollowUpAt ?? ''}
+                    onChange={(e) => patchLead(lead.id, { nextFollowUpAt: e.target.value || null })}
+                    aria-label={`Next follow-up for ${lead.fullName}`}
+                    className={`rounded-lg border px-2 py-1 text-xs outline-none cursor-pointer ${isDue(lead) ? 'border-[#C12223] bg-[#FDEAE9] font-bold text-[#C12223]' : 'border-[#F3DCDD] bg-white text-[#1F1A1C]'}`}
+                  />
+                </td>
                 <td className="px-4 py-3">
                   <span className="relative inline-block">
                     <span className={`absolute left-2.5 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full pointer-events-none ${STATUS_DOTS[lead.status] ?? 'bg-gray-400'}`} />
@@ -164,7 +228,7 @@ export default function LeadsTable({ leads: initialLeads }: { leads: Lead[] }) {
             ))}
             {filteredLeads.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-[#888888] text-sm">
+                <td colSpan={9} className="px-4 py-8 text-center text-[#888888] text-sm">
                   {activeCount > 0 ? 'No leads match these filters.' : 'No leads yet.'}
                 </td>
               </tr>

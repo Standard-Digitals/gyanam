@@ -74,6 +74,11 @@ model Lead {
   source     LeadSource
   status     LeadStatus @default(NEW)
   conversationId String? // the website assistant chat this lead came from (AI_ASSISTANT leads)
+  consentChannels String[] @default([]) // channels the visitor agreed to be contacted on: call, whatsapp, sms, email
+  consentAt      DateTime?
+  captureTrigger String? // how the chat got the details: 'callback' | 'engage' | 'exit' | 'chat'
+  assignedTo     String? // the counsellor (admin) who owns the follow-up
+  nextFollowUpAt DateTime?
   createdAt  DateTime   @default(now())
 
   @@index([createdAt])
@@ -583,4 +588,16 @@ model AssistantMessage {
 
   @@index([conversationId, createdAt])
   @@index([createdAt])
+}
+
+// Who a website visitor is, kept against the id in their cookie so a returning visitor can be welcomed by name.
+// The name and number only appear once the visitor has chosen to share them (and agreed to be contacted).
+model VisitorProfile {
+  visitorId   String   @id
+  name        String?
+  phone       String?
+  leadId      String?
+  visitCount  Int      @default(1)
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
 }

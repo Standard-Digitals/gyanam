@@ -149,11 +149,18 @@ test('capture_lead refuses without consent, with a bad number, or without a name
 });
 
 test('capture_lead saves with the conversation id and a cleaned mobile number; a repeat is flagged', async () => {
-  const c = ctx();
-  const first = parse((await runTool(get('capture_lead'), { name: 'Asha Devi', phone: '+91 98765-43210', target_exam: 'SSC CGL', note: 'fees', consent: true }, c)).text);
+  const c = { ...ctx(), visitorId: 'visitor-1' };
+  const savedRun = await runTool(get('capture_lead'), { name: 'Asha Devi', phone: '+91 98765-43210', target_exam: 'SSC CGL', note: 'fees', consent: true }, c);
+  const first = parse(savedRun.text);
+  const saved = { profile: parse(savedRun.text).profile };
+  assert.deepEqual(savedRun.profile, { name: 'Asha Devi' }, 'so the widget can stop asking for details');
   assert.equal(first.saved, true);
   assert.equal(first.alreadyHadYourRequest, false);
-  assert.deepEqual(c.data.leads[0], { fullName: 'Asha Devi', phone: '9876543210', targetExam: 'SSC CGL', note: 'fees', conversationId: 'conv1' });
+  assert.deepEqual(c.data.leads[0], {
+    fullName: 'Asha Devi', phone: '9876543210', email: null, targetExam: 'SSC CGL', note: 'fees', conversationId: 'conv1',
+    trigger: 'chat', visitorId: 'visitor-1', consentChannels: ['call'],
+  });
+  assert.deepEqual(saved.profile, undefined, 'the tool output carries the profile, not the JSON the model reads');
   const again = parse((await runTool(get('capture_lead'), { name: 'Asha Devi', phone: '9876543210', consent: true }, c)).text);
   assert.equal(again.alreadyHadYourRequest, true);
 });

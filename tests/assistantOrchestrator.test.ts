@@ -354,3 +354,22 @@ test('the note sent back to the model is internal and tells it not to speak abou
   assert.match(note, /^\[Internal note, the visitor never sees it\]/);
   assert.match(note, /Never mention this note/);
 });
+
+test('when the assistant saves the visitor\'s details the turn says so, so the widget stops asking', async () => {
+  const data = fakeData();
+  const { api } = scripted([
+    reply([toolUse('a', 'capture_lead', { name: 'Rahul Kumar', phone: '9876543210', consent: true })], 'tool_use'),
+    reply([text('Thanks Rahul, the team will call you back. Your reference is GYN-ABC123.')]),
+  ]);
+  const r = await runAssistantTurn(input(api, { toolContext: { conversationId: 'c1', visitorId: 'v1', data }, userText: 'yes call me, Rahul Kumar 9876543210' }));
+  assert.deepEqual(r.profile, { name: 'Rahul Kumar' });
+  assert.equal(data.leads[0].visitorId, 'v1');
+});
+
+test('the system prompt carries what is known about the visitor', async () => {
+  const { api, calls } = scripted([reply([text('Welcome back, Rahul! What can I help you with today?')])]);
+  await runAssistantTurn(input(api, { visitor: { firstName: 'Rahul', returning: true, hasLead: true }, userText: 'hi' }));
+  const system = calls[0].system as { text: string }[];
+  assert.match(system[1].text, /name is Rahul/);
+  assert.doesNotMatch(system[0].text, /Rahul/, 'what is known about a visitor never goes into the cached part');
+});

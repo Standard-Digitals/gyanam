@@ -8,6 +8,8 @@ import { DAY_MS, MINUTE_MS, checkSpendCaps, takeToken } from '@/lib/assistant/li
 import { buildReplyEvents } from '@/lib/assistant/events';
 import { runAssistantTurn } from '@/lib/assistant/orchestrator';
 import { countVisitorMessagesToday, getOrCreateConversation, loadHistory, saveAssistantMessage, saveUserMessage, tokensSince, visibleHistory } from '@/lib/assistant/store';
+import { firstName } from '@/lib/assistant/capture';
+import { getVisitor } from '@/lib/assistant/profile';
 import { buildTools } from '@/lib/assistant/tools';
 import type { StreamEvent } from '@/lib/assistant/types';
 import { getSiteContact } from '@/lib/data/siteSettings';
@@ -98,14 +100,17 @@ export async function POST(req: NextRequest) {
         send({ type: 'meta', conversationId });
         const history = await loadHistory(conversationId);
         await saveUserMessage(conversationId, text);
+        // Who this visitor is, if they ever shared it; a failure here only means the assistant does not use their name.
+        const known = await getVisitor(visitorId).catch(() => null);
 
         const result = await runAssistantTurn({
           history,
           userText: text,
           pageUrl,
+          visitor: known ? { firstName: firstName(known.name), returning: known.returning, hasLead: known.hasLead } : undefined,
           assistantName: name,
           tools,
-          toolContext: { conversationId, data },
+          toolContext: { conversationId, visitorId, data },
           api: getAnthropic().messages,
           onStatus: (label) => send({ type: 'status', label }),
         });
@@ -127,6 +132,8 @@ export async function POST(req: NextRequest) {
           send(event);
           if (event.type === 'text') await sleep(pause);
         }
+        // The assistant saved the visitor's details during the chat: tell the widget so it stops asking for them.
+        if (result.profile) send({ type: 'profile', name: firstName(result.profile.name) ?? result.profile.name, hasLead: true });
         send({ type: 'done', messageId });
       } catch (err) {
         console.error(`[assistant] chat failed: ${err instanceof Error ? err.message : String(err)}`);

@@ -36,5 +36,7 @@ export type StreamEvent =
   | { type: 'text'; delta: string; part?: 'tail' }
   | { type: 'cards'; cards: Card[] }
   | { type: 'choices'; choices: Choice[] }
+  /** The visitor handed over their details during the chat (the assistant saved them), so the widget stops asking. */
+  | { type: 'profile'; name: string; hasLead: boolean }
   | { type: 'done'; messageId: string }
   | { type: 'error'; message: string; code: string };

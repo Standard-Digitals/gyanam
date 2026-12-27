@@ -49,8 +49,25 @@ SHAPE OF A REPLY
   ].join('\n\n');
 }
 
-export function dynamicContext(opts: { today: string; pageUrl?: string | null }): string {
+export interface VisitorContext {
+  /** Already cleaned (letters only), see firstName(). */
+  firstName?: string | null;
+  returning?: boolean;
+  hasLead?: boolean;
+}
+
+export function dynamicContext(opts: { today: string; pageUrl?: string | null; visitor?: VisitorContext }): string {
   const lines = [`Today's date: ${opts.today}.`];
   if (opts.pageUrl) lines.push(`The visitor is currently on this page of the website: ${opts.pageUrl}`);
+  const v = opts.visitor;
+  if (v) {
+    if (v.firstName) lines.push(`The visitor's name is ${v.firstName}. Use it naturally now and then, not in every message.`);
+    if (v.returning) lines.push('They have visited before.');
+    lines.push(
+      v.hasLead
+        ? 'They have already shared their contact details, so never ask for their name or number again unless they want to change it.'
+        : 'The chat widget itself offers a contact form after a couple of messages, so do not ask for their number yourself unless they ask for a callback.'
+    );
+  }
   return lines.join('\n');
 }

@@ -5,6 +5,7 @@ import { rankCourses, rankFaqs, rankResources, type CourseRow, type FaqRow, type
 import { courseChoiceLabel } from '@/lib/assistant/format';
 import type { Card, Choice, CourseCard } from '@/lib/assistant/types';
 import type { SiteContact } from '@/lib/siteContact';
+import type { LeadCaptureInput } from '@/lib/assistant/leads';
 
 /**
  * What the assistant can look up or do for a website visitor. Each tool reads our own database (through
@@ -31,13 +32,7 @@ export interface OrderRow {
   createdAt: Date;
 }
 
-export interface LeadInput {
-  fullName: string;
-  phone: string;
-  targetExam: string | null;
-  note: string | null;
-  conversationId: string | null;
-}
+export type LeadInput = LeadCaptureInput;
 
 export interface AssistantData {
   listCourses(): Promise<CourseRow[]>;
@@ -53,6 +48,8 @@ export interface AssistantData {
 
 export interface ToolContext {
   conversationId: string;
+  /** The cookie id of the visitor, so details they hand over are remembered against them. */
+  visitorId?: string | null;
   data: AssistantData;
 }
 
@@ -63,6 +60,8 @@ export interface ToolOutput {
   cards?: Card[];
   /** Quick-reply buttons shown under the assistant's follow-up question. */
   choices?: Choice[];
+  /** Set when the visitor's details were saved, so the widget can stop asking for them. */
+  profile?: { name: string };
   isError?: boolean;
 }
 
@@ -398,11 +397,18 @@ export function buildTools(): AssistantTool[] {
         const result = await ctx.data.saveLead({
           fullName: name.slice(0, 80),
           phone,
+          email: null,
           targetExam: typeof args.target_exam === 'string' ? args.target_exam.slice(0, 80) : null,
           note: typeof args.note === 'string' ? args.note.slice(0, 300) : null,
           conversationId: ctx.conversationId,
+          trigger: 'chat',
+          visitorId: ctx.visitorId ?? null,
+          consentChannels: ['call'],
         });
-        return { text: json({ saved: true, reference: result.refId, alreadyHadYourRequest: result.duplicate, note: 'Tell them the team will call back; do not promise a time.' }) };
+        return {
+          text: json({ saved: true, reference: result.refId, alreadyHadYourRequest: result.duplicate, note: 'Tell them the team will call back; do not promise a time.' }),
+          profile: { name: name.slice(0, 80) },
+        };
       },
     },
   ];
