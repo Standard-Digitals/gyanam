@@ -199,3 +199,10 @@ test('a tool that throws becomes an error result the model can explain, not a cr
   assert.equal(out.isError, true);
   assert.doesNotMatch(out.text, /db down/, 'internal error text never reaches the model or visitor');
 });
+
+test('offer_choices refuses next-step "buttons" such as a callback or how to join', async () => {
+  const mixed = await runTool(get('offer_choices'), { options: ['Request a callback', 'PO', 'Clerk', 'How to join'] }, ctx());
+  assert.deepEqual(mixed.choices?.map((c) => c.label), ['PO', 'Clerk']);
+  const onlyActions = await runTool(get('offer_choices'), { options: ['Request a callback', 'How to join', 'Meet the faculty'] }, ctx());
+  assert.equal(onlyActions.isError, true);
+});

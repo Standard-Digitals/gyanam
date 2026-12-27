@@ -126,6 +126,9 @@ const obj = (properties: Record<string, unknown>, required: string[] = []): Anth
   additionalProperties: false,
 });
 
+/** Buttons are for picking between options. Next-step actions ("Request a callback", "How to join") are not choices. */
+const ACTION_OPTION = /call\s?back|talk to|speak to|how to join|enrol|enroll|faculty|syllabus|\bfees?\b|price/i;
+
 const lastTen = (digits: string) => digits.replace(/\D/g, '').slice(-10);
 
 export function buildTools(): AssistantTool[] {
@@ -204,10 +207,10 @@ export function buildTools(): AssistantTool[] {
           const course = await ctx.data.getCourse(slug);
           if (course) choices.push({ label: courseChoiceLabel(course), message: course.title });
         }
-        for (const option of (args.options as string[] | undefined) ?? []) choices.push({ label: option, message: option });
+        for (const option of (args.options as string[] | undefined) ?? []) if (!ACTION_OPTION.test(option)) choices.push({ label: option, message: option });
         // Same label twice would be two identical buttons.
         const unique = choices.filter((c, i) => choices.findIndex((x) => x.label.toLowerCase() === c.label.toLowerCase()) === i).slice(0, 6);
-        if (unique.length < 2) return { text: json({ error: 'Need at least two valid options. Ask your question without buttons.' }), isError: true };
+        if (unique.length < 2) return { text: json({ error: 'Need at least two real options to choose between (not next steps like callback or how to join). Ask your question without buttons.' }), isError: true };
         return { text: json({ buttonsShown: unique.map((c) => c.label) }), choices: unique };
       },
     },

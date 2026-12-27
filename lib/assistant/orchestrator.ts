@@ -99,10 +99,12 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
   });
 
   const hasVisuals = () => cardsByTool.length > 0 || choices.length > 0;
+  // What the visitor is about to see beside the text, so the text can be checked against it.
+  const reviewContext = () => ({ hasVisuals: hasVisuals(), cards: dedupeCards(selectCards(cardsByTool)).map((c) => ({ title: c.title, exam: c.exam, price: c.price })) });
   const reviewerNote = (problems: ReplyProblem[]) => `[Reviewer note, not from the visitor] ${problems.map((p) => p.fixInstruction).join(' ')}`;
-  // A wrong price or a human claim is reported as a guardrail stop; a draft that was merely empty or a stub as "empty".
+  // A draft that was only empty or a stub is reported as "empty"; any other problem (wrong price, human claim, ignoring the cards) as a guardrail stop.
   const fallbackFor = (problems: ReplyProblem[]): TurnResult['fallbackReason'] =>
-    problems.some((p) => p.code === 'ungrounded_price' || p.code === 'claims_human') ? 'guardrail' : 'empty';
+    problems.every((p) => p.code === 'empty' || p.code === 'thin') ? 'empty' : 'guardrail';
 
   let rewrites = 0;
   try {
@@ -145,7 +147,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
         // answer. Waiting for another message would drop it ("Done.", "The card is below.") and cost another round.
         const answerWithPresentation = textOf(response.content);
         if (uses.length > 0 && uses.every((u) => PRESENTATION_TOOLS.has(u.name)) && answerWithPresentation.length >= MIN_ANSWER_CHARS) {
-          const problems = reviewReply(answerWithPresentation, toolResultTexts, input.userText, { hasVisuals: hasVisuals() });
+          const problems = reviewReply(answerWithPresentation, toolResultTexts, input.userText, reviewContext());
           if (problems.length === 0) return finish(answerWithPresentation, null);
           if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, fallbackFor(problems));
           rewrites++;
@@ -159,7 +161,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
       }
 
       const draft = textOf(response.content);
-      const problems: ReplyProblem[] = reviewReply(draft, toolResultTexts, input.userText, { hasVisuals: hasVisuals() });
+      const problems: ReplyProblem[] = reviewReply(draft, toolResultTexts, input.userText, reviewContext());
       if (problems.length === 0) return finish(draft, null);
 
       if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, fallbackFor(problems));

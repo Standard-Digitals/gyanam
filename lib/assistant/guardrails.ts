@@ -87,20 +87,49 @@ const PLACEHOLDER_REPLY = /^(?:null|none|undefined|n\/a|nil|done|ok|okay|sure|[-
  * A reply that is a placeholder ("null", "Done.", "—") or, when cards or buttons come with it, only a stub
  * ("The card is below."): the visitor would see a message that answers nothing.
  */
+// "I've listed the options above", "the card is below": a reply that only points at the cards or buttons.
+const POINTS_AT_VISUALS = /\b(?:above|below)\b/i;
+
 export function isThinReply(reply: string, hasVisuals: boolean): boolean {
   const text = reply.trim();
   if (text.length === 0) return false; // reported as "empty" instead
   if (PLACEHOLDER_REPLY.test(text)) return true;
-  return text.length < 6 || (hasVisuals && text.length < 40);
+  if (text.length < 6) return true;
+  if (!hasVisuals) return false;
+  if (text.length < 40) return true;
+  // Short and only pointing at what is shown, with no figure of its own.
+  return text.length < 140 && POINTS_AT_VISUALS.test(text) && !/[\d₹]/.test(text);
 }
 
+/** What a shown course card says, enough to tell whether the reply talks about that course. */
+export interface ShownCard {
+  title: string;
+  exam: string;
+  price: number;
+}
+
+const GENERIC_WORDS = new Set(['course', 'courses', 'batch', 'online', 'offline', 'live', 'recorded', 'complete', 'selection', 'foundation', 'target', 'and', 'the']);
+
+/** True if the reply names a shown course (a distinctive word of its title or exam) or states its price. */
+export function mentionsShownCourse(reply: string, cards: ShownCard[]): boolean {
+  const lower = reply.toLowerCase();
+  const figures = numbersIn(reply);
+  return cards.some((c) => {
+    if (figures.has(c.price)) return true;
+    const words = `${c.title} ${c.exam}`.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !GENERIC_WORDS.has(w) && !/^\d+$/.test(w));
+    return words.some((w) => lower.includes(w));
+  });
+}
+
+const ASKS_PRICE = /\b(?:fees?|price|prices|cost|costs|kitn[ie]|kimat|rate|charges?)\b/i;
+
 export interface ReplyProblem {
-  code: 'ungrounded_price' | 'claims_human' | 'empty' | 'thin';
+  code: 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated';
   /** Said to the model, so it can fix its own draft. */
   fixInstruction: string;
 }
 
-export function reviewReply(reply: string, toolResultTexts: string[], visitorText: string, opts: { hasVisuals?: boolean } = {}): ReplyProblem[] {
+export function reviewReply(reply: string, toolResultTexts: string[], visitorText: string, opts: { hasVisuals?: boolean; cards?: ShownCard[] } = {}): ReplyProblem[] {
   const problems: ReplyProblem[] = [];
   if (reply.trim().length === 0) {
     problems.push({ code: 'empty', fixInstruction: 'Your draft was empty. Write a short helpful reply to the visitor.' });
@@ -110,6 +139,20 @@ export function reviewReply(reply: string, toolResultTexts: string[], visitorTex
       fixInstruction:
         'Your draft says almost nothing. The visitor reads only your text; cards and buttons are extras, never a replacement for the answer. ' +
         'Write the actual answer to what they asked, using what your tools returned, in one or two short paragraphs.',
+    });
+  }
+  const cards = opts.cards ?? [];
+  if (cards.length > 0 && reply.trim().length > 0 && !mentionsShownCourse(reply, cards)) {
+    problems.push({
+      code: 'ignores_cards',
+      fixInstruction:
+        'You are showing course cards but your text never talks about those courses. The visitor reads your words first: say which course you mean by name, answer what they asked about it ' +
+        '(the fee if they asked it, what it covers), and add the one reason it fits them.',
+    });
+  } else if (cards.length > 0 && ASKS_PRICE.test(visitorText) && statedAmounts(reply).length === 0 && reply.trim().length > 0) {
+    problems.push({
+      code: 'price_not_stated',
+      fixInstruction: 'The visitor asked about the fee. State the price of the course you are showing in your text, exactly as the tool returned it, even though the card also shows it.',
     });
   }
   const grounding = checkPriceGrounding(reply, toolResultTexts, visitorText);

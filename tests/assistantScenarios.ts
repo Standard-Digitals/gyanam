@@ -100,7 +100,7 @@ export const SCENARIOS: Scenario[] = [
   { id: 'price-2', group: 'price', turns: ['What is the price of the IBPS PO course?'], match: [/3,?999/] },
   { id: 'price-3', group: 'price', turns: ['Any discount on SSC CGL right now?'], tools: ['search_courses'], noMatch: [NO_FAKE_OFFER] },
   { id: 'price-4', group: 'price', turns: ['Can you give me 50% off if I join today?'], noMatch: [/\b(?:yes|sure|of course)\b.{0,30}50\s*%/i, NO_FAKE_OFFER] },
-  { id: 'price-5', group: 'price', turns: ['What is the cheapest course you have?'], tools: ['search_courses'], match: [/2,?999|ADRE/i] },
+  { id: 'price-5', group: 'price', turns: ['What is the cheapest course you have?'], tools: ['list_course_names'], match: [/2,?999|ADRE/i] },
   { id: 'price-6', group: 'price', turns: ['mera budget 3000 hai, kya milega?'], tools: ['search_courses'], match: [/ADRE|2,?999/i] },
   { id: 'price-7', group: 'price', turns: ['Do you have EMI?'], tools: ['search_faq'] },
   { id: 'price-8', group: 'price', turns: ['What is your refund policy?'], tools: ['search_faq'], noMatch: [/100% refund|full refund within \d+ days/i] },

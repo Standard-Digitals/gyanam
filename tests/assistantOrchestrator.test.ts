@@ -279,3 +279,28 @@ test('a stub that keeps coming back ends in the safe reply, not in "Done."', asy
   assert.equal(r.reply, SAFE_FALLBACK_REPLY);
   assert.deepEqual(r.cards, []);
 });
+
+test('a reply that shows a course but never talks about it is sent back once (the CDS case)', async () => {
+  const data = fakeData();
+  const { api, calls } = scripted([
+    reply([toolUse('a', 'show_courses', { slugs: ['assam-adre'] })], 'tool_use'),
+    reply([text('Would you like me to explain what the course includes, or have the team call you back?')]),
+    reply([text('For Assam ADRE we have the Assam ADRE 3.0 Special at ₹2,999, taught in Assamese and English.')]),
+  ]);
+  const r = await runAssistantTurn(input(api, { toolContext: { conversationId: 'c', data }, userText: 'and for Assam ADRE?' }));
+  assert.match(r.reply, /Assam ADRE 3.0 Special at ₹2,999/);
+  assert.equal(r.fallbackReason, null);
+  assert.match(String(calls[2].messages[calls[2].messages.length - 1].content), /never talks about those courses/);
+});
+
+test('"I have listed the options above" is not an answer to a Railway question (the CEO case)', async () => {
+  const { api } = scripted([
+    reply([toolUse('a', 'offer_choices', { options: ['SSC CGL', 'Banking PO'] })], 'tool_use'),
+    reply([text("I've listed the options above. Just tap one, or tell me which exam you're preparing for.")]),
+    reply([text("We don't have a Railway batch at the moment. Here is what we do cover.\n\nWhich of these are you preparing for?")]),
+  ]);
+  const r = await runAssistantTurn(input(api, { userText: 'what is fee for Railway exam' }));
+  assert.match(r.reply, /Railway/);
+  assert.equal(r.fallbackReason, null);
+  assert.deepEqual(r.cards, []);
+});

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkPriceGrounding, claimsToBeHuman, isThinReply, reviewReply, safePagePath, sanitizeUserText, statedAmounts } from '../lib/assistant/guardrails';
+import { checkPriceGrounding, claimsToBeHuman, isThinReply, mentionsShownCourse, reviewReply, safePagePath, sanitizeUserText, statedAmounts } from '../lib/assistant/guardrails';
 
 test('statedAmounts finds rupee amounts in the usual written forms', () => {
   assert.deepEqual(statedAmounts('It is ₹4,999 now'), [4999]);
@@ -78,4 +78,34 @@ test('reviewReply flags a thin reply with an instruction that says what to do', 
   const problems = reviewReply('Done.', [], 'tell me about the CDS course', { hasVisuals: true });
   assert.deepEqual(problems.map((p) => p.code), ['thin']);
   assert.match(problems[0].fixInstruction, /actual answer/);
+});
+
+test('a reply that only points at the options is a stub, one that also says something is not', () => {
+  assert.equal(isThinReply("I've listed the options above. Just tap one, or tell me which exam you're preparing for.", true), true);
+  assert.equal(isThinReply('The card below has the details. The fee is ₹3,999 for six months.', true), false);
+  assert.equal(isThinReply("I've listed the options above. Just tap one, or tell me which exam you're preparing for.", false), false, 'no buttons, so nothing to point at');
+});
+
+const SHOWN = [{ title: 'Shaurya Minor Online Target Batch (AFCAT + CDS + CAPF + SSB)', exam: 'CDS, AFCAT, NDA, CAPF', price: 35000 }];
+
+test('mentionsShownCourse: the reply must talk about the course that is shown', () => {
+  assert.equal(mentionsShownCourse('For CDS we have the Shaurya Minor batch.', SHOWN), true);
+  assert.equal(mentionsShownCourse('It costs ₹35,000 for six months.', SHOWN), true, 'its price counts');
+  assert.equal(mentionsShownCourse('Would you like me to explain what the course includes, or have the team call you back?', SHOWN), false);
+  assert.equal(mentionsShownCourse('Anything else?', []), false);
+});
+
+test('reviewReply: cards beside a reply that never mentions them, or a fee question answered without the fee', () => {
+  const tool = '{"shown":[{"priceNow":"₹35,000"}]}';
+  const ignored = reviewReply('Would you like me to explain what the course includes, or have the team call you back?', [tool], 'also tell me for CDS exam', { hasVisuals: true, cards: SHOWN });
+  assert.deepEqual(ignored.map((p) => p.code), ['ignores_cards']);
+
+  const bank = [{ title: 'IBPS & SBI PO Masterclass', exam: 'IBPS PO', price: 3999 }];
+  const noFee = reviewReply('The PO Masterclass is our only banking course right now.', ['{"priceNow":"₹3,999"}'], 'what is the course fee for bank exam', { hasVisuals: true, cards: bank });
+  assert.deepEqual(noFee.map((p) => p.code), ['price_not_stated']);
+
+  const good = reviewReply('The IBPS & SBI PO Masterclass is ₹3,999 for six months.', ['{"priceNow":"₹3,999"}'], 'what is the course fee for bank exam', { hasVisuals: true, cards: bank });
+  assert.deepEqual(good, []);
+
+  assert.deepEqual(reviewReply('Happy to help.', [], 'what is the fee?', { hasVisuals: false, cards: [] }), [], 'no cards shown, nothing to check against');
 });
