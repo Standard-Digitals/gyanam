@@ -40,6 +40,8 @@ export interface TurnResult {
   usage: TokenUsage;
   model: string;
   latencyMs: number;
+  /** Drafts the review turned down (text, how the model stopped, why), for diagnosing a safe fallback. */
+  rejected: { text: string; stopReason: string | null; problems: string[] }[];
   /** Why the normal reply was replaced by a safe one, if it was. */
   fallbackReason: 'refusal' | 'guardrail' | 'error' | 'empty' | null;
 }
@@ -75,6 +77,8 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
   const toolCalls: TurnResult['toolCalls'] = [];
   const cardsByTool: { tool: string; cards: Card[] }[] = [];
   let choices: Choice[] = [];
+  const rejected: TurnResult['rejected'] = [];
+  const reject = (text: string, stopReason: string | null, problems: ReplyProblem[]) => rejected.push({ text: text.slice(0, 600), stopReason, problems: problems.map((p) => p.code) });
   const toolResultTexts: string[] = [];
   const toolsByName = new Map(input.tools.map((t) => [t.name, t]));
   const apiTools = toApiTools(input.tools);
@@ -95,6 +99,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
     usage,
     model,
     latencyMs: Date.now() - started,
+    rejected,
     fallbackReason,
   });
 
@@ -149,6 +154,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
         if (uses.length > 0 && uses.every((u) => PRESENTATION_TOOLS.has(u.name)) && answerWithPresentation.length >= MIN_ANSWER_CHARS) {
           const problems = reviewReply(answerWithPresentation, toolResultTexts, input.userText, reviewContext());
           if (problems.length === 0) return finish(answerWithPresentation, null);
+          reject(answerWithPresentation, response.stop_reason, problems);
           if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, fallbackFor(problems));
           rewrites++;
           messages.push({ role: 'user', content: [...results, { type: 'text', text: reviewerNote(problems) }] });
@@ -163,6 +169,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
       const draft = textOf(response.content);
       const problems: ReplyProblem[] = reviewReply(draft, toolResultTexts, input.userText, reviewContext());
       if (problems.length === 0) return finish(draft, null);
+      reject(draft, response.stop_reason, problems);
 
       if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, fallbackFor(problems));
       rewrites++;

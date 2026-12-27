@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkPriceGrounding, claimsToBeHuman, isThinReply, mentionsShownCourse, reviewReply, safePagePath, sanitizeUserText, statedAmounts } from '../lib/assistant/guardrails';
+import { checkPriceGrounding, claimsToBeHuman, dumpsCatalogue, isThinReply, mentionsShownCourse, reviewReply, safePagePath, sanitizeUserText, statedAmounts } from '../lib/assistant/guardrails';
 
 test('statedAmounts finds rupee amounts in the usual written forms', () => {
   assert.deepEqual(statedAmounts('It is ₹4,999 now'), [4999]);
@@ -108,4 +108,16 @@ test('reviewReply: cards beside a reply that never mentions them, or a fee quest
   assert.deepEqual(good, []);
 
   assert.deepEqual(reviewReply('Happy to help.', [], 'what is the fee?', { hasVisuals: false, cards: [] }), [], 'no cards shown, nothing to check against');
+});
+
+test('dumpsCatalogue: three or more prices in one reply is a catalogue unless the visitor asked for the list', () => {
+  const dump = 'We have the SSC CGL Masterclass at ₹4,999, the IBPS PO Masterclass at ₹3,999 and Assam ADRE at ₹2,999.';
+  assert.equal(dumpsCatalogue(dump, 'hi'), true);
+  assert.equal(dumpsCatalogue(dump, 'Is Unacademy better than you?'), true);
+  assert.equal(dumpsCatalogue(dump, 'what is the fee for Railway exam'), true);
+  assert.equal(dumpsCatalogue(dump, 'list all your courses with price'), false);
+  assert.equal(dumpsCatalogue(dump, 'compare your courses'), false);
+  assert.equal(dumpsCatalogue(dump, 'sabhi courses batao'), false);
+  assert.equal(dumpsCatalogue('The SSC course is ₹4,999 (was ₹9,999), so you save ₹5,000.', 'fees?'), true, 'three figures about ONE course also read as a dump, so quote just the price and the saving');
+  assert.equal(dumpsCatalogue('The SSC course is ₹4,999, down from ₹9,999.', 'fees?'), false);
 });

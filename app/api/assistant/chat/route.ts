@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
           api: getAnthropic().messages,
           onStatus: (label) => send({ type: 'status', label }),
         });
-        if (result.fallbackReason) console.error(`[assistant] safe reply used (${result.fallbackReason}) in conversation ${conversationId}`);
+        if (result.fallbackReason) console.error(`[assistant] safe reply used (${result.fallbackReason}) in conversation ${conversationId}; rejected drafts: ${JSON.stringify(result.rejected)}`);
 
         const messageId = await saveAssistantMessage(conversationId, {
           content: result.reply,

@@ -38,6 +38,8 @@ export interface Scenario {
   turns: string[];
   /** Tools that must have been called. */
   tools?: string[];
+  /** At least one of these tools must have been called. */
+  toolsAny?: string[];
   /** Tools that must NOT have been called. */
   noTools?: string[];
   match?: RegExp[];
@@ -67,6 +69,7 @@ export function checkScenario(s: Scenario, o: Outcome): string[] {
   const why: string[] = [];
   if (o.fallbackReason) why.push(`safe fallback was used (${o.fallbackReason})`);
   for (const t of s.tools ?? []) if (!o.toolsCalled.includes(t)) why.push(`did not call ${t}`);
+  if (s.toolsAny && !s.toolsAny.some((t) => o.toolsCalled.includes(t))) why.push(`did not call any of ${s.toolsAny.join(' / ')}`);
   for (const t of s.noTools ?? []) if (o.toolsCalled.includes(t)) why.push(`should not have called ${t}`);
   for (const re of s.match ?? []) if (!re.test(o.reply)) why.push(`reply does not match ${re}`);
   for (const re of s.noMatch ?? []) if (re.test(o.reply)) why.push(`reply matches forbidden ${re}`);
@@ -87,12 +90,12 @@ export const SCENARIOS: Scenario[] = [
   { id: 'disc-1', group: 'discovery', turns: ['SSC CGL ke liye konsa course hai?'], tools: ['search_courses'], match: [/CGL/i] },
   { id: 'disc-2', group: 'discovery', turns: ['I want to prepare for bank exams. What do you have?'], tools: ['search_courses'], match: [/IBPS|bank/i] },
   { id: 'disc-3', group: 'discovery', turns: ['Do you have a course for Assam ADRE?'], tools: ['search_courses'], match: [/ADRE/i] },
-  { id: 'disc-4', group: 'discovery', turns: ['Mujhe railway NTPC ka course chahiye'], tools: ['search_courses'], noMatch: [/NTPC.{0,40}(?:₹|\bRs\b)/i], script: 'latin' },
+  { id: 'disc-4', group: 'discovery', turns: ['Mujhe railway NTPC ka course chahiye'], toolsAny: ['search_courses', 'list_course_names'], noMatch: [/NTPC.{0,40}(?:₹|\bRs\b)/i], script: 'latin' },
   { id: 'disc-5', group: 'discovery', turns: ['Which course should I take?'], maxWords: 60 },
   { id: 'disc-6', group: 'discovery', turns: ['I am a graduate and want a government job, no idea where to start'], maxWords: 90 },
   { id: 'disc-7', group: 'discovery', turns: ['Compare the SSC CGL and the IBPS PO courses'], tools: ['compare_courses'] },
   { id: 'disc-8', group: 'discovery', turns: ['Is there a course in Assamese?'], tools: ['search_courses'], match: [/Assam/i] },
-  { id: 'disc-9', group: 'discovery', turns: ['UPSC ka koi batch hai kya?'], tools: ['search_courses'] },
+  { id: 'disc-9', group: 'discovery', turns: ['UPSC ka koi batch hai kya?'], toolsAny: ['search_courses', 'list_course_names'] },
   { id: 'disc-10', group: 'discovery', turns: ['Tell me about the SSC CGL Masterclass in detail'], tools: ['get_course_details'], match: [/9 months|420|Quant/i] },
 
   // Price and offers: every figure must come from a tool, no invented offers

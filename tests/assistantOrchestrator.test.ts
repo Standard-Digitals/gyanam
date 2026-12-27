@@ -304,3 +304,35 @@ test('"I have listed the options above" is not an answer to a Railway question (
   assert.equal(r.fallbackReason, null);
   assert.deepEqual(r.cards, []);
 });
+
+test('a reply that lists the catalogue with prices is sent back once, and what was rejected is kept for diagnosis', async () => {
+  const { api } = scripted([
+    reply([toolUse('a', 'search_courses', { exam: 'SSC' }), toolUse('b', 'list_course_names', {})], 'tool_use'),
+    reply([text('We have SSC CGL at ₹4,999, IBPS PO at ₹3,999 and Assam ADRE at ₹2,999. Which one?')]),
+    reply([text('The SSC CGL 2026 Masterclass is a good place to start at ₹4,999.\n\nWhich exam are you aiming for?')]),
+  ]);
+  const r = await runAssistantTurn(input(api, { userText: 'I am a graduate, where do I start?' }));
+  assert.match(r.reply, /^The SSC CGL 2026 Masterclass/);
+  assert.equal(r.fallbackReason, null);
+  assert.equal(r.rejected.length, 1);
+  assert.deepEqual(r.rejected[0].problems, ['catalogue_dump']);
+  assert.match(r.rejected[0].text, /IBPS PO at ₹3,999/);
+});
+
+test('when the safe reply is used, the rejected drafts say why', async () => {
+  const { api } = scripted([reply([text('null')]), reply([text('Done.')])]);
+  const r = await runAssistantTurn(input(api));
+  assert.equal(r.fallbackReason, 'empty');
+  assert.deepEqual(r.rejected.map((x) => x.text), ['null', 'Done.']);
+  assert.ok(r.rejected.every((x) => x.problems.includes('thin')));
+  assert.equal(r.rejected[0].stopReason, 'end_turn');
+});
+
+test('a model that ran out of room while thinking (no text, max_tokens) is asked again, not shown "null"', async () => {
+  const cut = reply([], 'max_tokens');
+  const { api } = scripted([cut, reply([toolUse('a', 'search_courses', { exam: 'SSC CGL' })], 'tool_use'), reply([text('The SSC CGL Masterclass is ₹4,999 and runs for 9 months.')])]);
+  const r = await runAssistantTurn(input(api, { userText: 'fees for ssc cgl?' }));
+  assert.equal(r.fallbackReason, null);
+  assert.match(r.reply, /₹4,999/);
+  assert.equal(r.rejected[0].stopReason, 'max_tokens');
+});

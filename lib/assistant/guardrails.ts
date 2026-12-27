@@ -123,8 +123,15 @@ export function mentionsShownCourse(reply: string, cards: ShownCard[]): boolean 
 
 const ASKS_PRICE = /\b(?:fees?|price|prices|cost|costs|kitn[ie]|kimat|rate|charges?)\b/i;
 
+const ASKED_FOR_MANY = /\b(?:all|every|list|compare|comparison|cheapest|costliest|expensive|sabhi|saare|sab)\b|which courses|what courses|courses do you/i;
+
+/** Three or more different prices in one reply is a catalogue, which the visitor did not ask for unless they asked for the list. */
+export function dumpsCatalogue(reply: string, visitorText: string): boolean {
+  return statedAmounts(reply).filter((n) => n !== 0).length >= 3 && !ASKED_FOR_MANY.test(visitorText);
+}
+
 export interface ReplyProblem {
-  code: 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated';
+  code: 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump';
   /** Said to the model, so it can fix its own draft. */
   fixInstruction: string;
 }
@@ -153,6 +160,14 @@ export function reviewReply(reply: string, toolResultTexts: string[], visitorTex
     problems.push({
       code: 'price_not_stated',
       fixInstruction: 'The visitor asked about the fee. State the price of the course you are showing in your text, exactly as the tool returned it, even though the card also shows it.',
+    });
+  }
+  if (dumpsCatalogue(reply, visitorText)) {
+    problems.push({
+      code: 'catalogue_dump',
+      fixInstruction:
+        'Your draft lists several courses with their prices, which the visitor did not ask for. Answer what they asked in a few plain sentences, recommend at most one or two courses, and let the buttons offer the rest. ' +
+        'If they asked about something we do not have, say so first and keep the other courses out of the text.',
     });
   }
   const grounding = checkPriceGrounding(reply, toolResultTexts, visitorText);

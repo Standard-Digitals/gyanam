@@ -33,7 +33,8 @@ export function chatEffort(): Effort {
 }
 
 export const MAX_TOOL_ROUNDS = 5;
-export const MAX_OUTPUT_TOKENS = 1500;
+/** The model's thinking counts towards this, so it must leave room for a full answer after thinking. Only tokens actually generated are billed. */
+export const MAX_OUTPUT_TOKENS = 4000;
 export const MAX_USER_CHARS = 1000;
 /** How many earlier messages are sent to the model with each new one. */
 export const HISTORY_MESSAGES = 16;

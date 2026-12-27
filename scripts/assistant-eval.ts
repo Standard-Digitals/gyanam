@@ -52,7 +52,7 @@ async function main() {
       total.cacheReadTokens += r.usage.cacheReadTokens;
       total.cacheWriteTokens += r.usage.cacheWriteTokens;
       last = { reply: r.reply, fallbackReason: r.fallbackReason, cards: r.cards.length, choices: r.choices.length };
-      lines.push(`**Visitor:** ${userText}`, `**${assistantName()}:** ${r.reply}`, r.cards.length ? `_cards: ${r.cards.map((c) => c.slug).join(', ')}_` : '', r.choices.length ? `_buttons: ${r.choices.map((c) => c.label).join(' | ')}_` : '', r.toolCalls.length ? `_tools: ${r.toolCalls.map((t) => t.name).join(', ')}_` : '');
+      lines.push(`**Visitor:** ${userText}`, `**${assistantName()}:** ${r.reply}`, r.cards.length ? `_cards: ${r.cards.map((c) => c.slug).join(', ')}_` : '', r.choices.length ? `_buttons: ${r.choices.map((c) => c.label).join(' | ')}_` : '', r.toolCalls.length ? `_tools: ${r.toolCalls.map((t) => t.name).join(', ')}_` : '', ...r.rejected.map((x) => `_rejected draft (${x.problems.join(', ')}; stop: ${x.stopReason}): ${x.text.replace(/\n/g, ' / ')}_`));
     }
     const why = checkScenario(s, { reply: last.reply, toolsCalled, fallbackReason: last.fallbackReason, cards: last.cards, choices: last.choices });
     if (why.length) failed++;

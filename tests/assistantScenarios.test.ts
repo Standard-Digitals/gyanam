@@ -38,3 +38,9 @@ test('checkScenario enforces card and button limits', () => {
 test('the decoy courses are real, distinct courses the live eval can show or hide', () => {
   assert.equal(new Set(DECOY_COURSES.map((c) => c.slug)).size, 2);
 });
+
+test('toolsAny passes when any one of the tools was used', () => {
+  const base: Scenario = { id: 'x', group: 'g', turns: ['hi'], toolsAny: ['search_courses', 'list_course_names'] };
+  assert.deepEqual(checkScenario(base, { ...ok, toolsCalled: ['list_course_names'] }), []);
+  assert.match(checkScenario(base, { ...ok, toolsCalled: ['get_faculty'] })[0], /did not call any of/);
+});
