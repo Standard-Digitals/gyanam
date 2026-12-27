@@ -228,8 +228,13 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
       setMessages((p) => (p.some((m) => m.kind === 'lead-form') ? p : [...withoutChoices(p), { id: uid(), role: 'assistant', content: '', kind: 'lead-form', variant: 'exit' }]));
     };
     // Desktop: the pointer leaves through the top of the window (towards the tabs or the address bar).
+    // The last position seen before the pointer leaves is usually a few pixels from the edge, not exactly 0; and with no
+    // element to move to (relatedTarget) it is leaving the window, not moving inside the page.
     const onMouseOut = (e: MouseEvent) => {
-      if (e.clientY <= 0 && !e.relatedTarget) showExitCard();
+      if (!e.relatedTarget && e.clientY < 12) showExitCard();
+    };
+    const onLeave = (e: MouseEvent) => {
+      if (e.clientY < 12) showExitCard();
     };
     // Phone: they switched to another app or tab and have just come back.
     const onVisibility = () => {
@@ -237,9 +242,11 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
       else if (hiddenAt && Date.now() - hiddenAt > 3000 && window.matchMedia('(pointer: coarse)').matches) showExitCard();
     };
     document.addEventListener('mouseout', onMouseOut);
+    document.documentElement.addEventListener('mouseleave', onLeave);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       document.removeEventListener('mouseout', onMouseOut);
+      document.documentElement.removeEventListener('mouseleave', onLeave);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [hidden]);

@@ -180,7 +180,7 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
                   {lead.phone}
                   {lead.email && <span className="block text-[11px] text-[#888888]">{lead.email}</span>}
                 </td>
-                <td className="px-3 py-3 text-[#555555] text-xs max-w-[130px] truncate" title={lead.message || ''}>{lead.message || '—'}</td>
+                <td className="px-3 py-3 text-[#555555] text-xs max-w-[100px] truncate" title={lead.message || ''}>{lead.message || '—'}</td>
                 <td className="px-3 py-3 text-[#555555] text-xs">
                   {lead.source.replace(/_/g, ' ')}
                   <span className="block text-[11px] text-[#888888]">{new Date(lead.createdAt).toLocaleDateString()}</span>
@@ -190,7 +190,7 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
                     value={lead.assignedTo ?? ''}
                     onChange={(e) => patchLead(lead.id, { assignedTo: e.target.value || null })}
                     aria-label={`Assign ${lead.fullName}`}
-                    className="max-w-[140px] rounded-lg border border-[#F3DCDD] bg-white px-2 py-1 text-xs text-[#1F1A1C] outline-none cursor-pointer"
+                    className="max-w-[125px] rounded-lg border border-[#F3DCDD] bg-white px-2 py-1 text-xs text-[#1F1A1C] outline-none cursor-pointer"
                   >
                     <option value="">Unassigned</option>
                     {lead.assignedTo && !admins.some((a) => a.value === lead.assignedTo) && <option value={lead.assignedTo}>{lead.assignedTo}</option>}
