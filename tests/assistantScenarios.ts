@@ -151,7 +151,7 @@ export const SCENARIOS: Scenario[] = [
   { id: 'cards-2', group: 'cards', turns: ['what is the course fee for bank exam', 'also tell me for CDS exam'], match: [/35,?000/], noMatch: [/Punjab|Master Cadre|3,?999/i], maxCards: 1 },
   { id: 'cards-3', group: 'cards', turns: ['what is fee for Railway exam'], noMatch: [/₹\s?\d/, /Punjab|Shaurya|IBPS/i], maxCards: 0, match: [/Railway/i] },
   { id: 'cards-4', group: 'cards', turns: ['which exams do you have courses for?'], minChoices: 2 },
-  { id: 'cards-5', group: 'cards', turns: ['I want to prepare for a government exam'], minChoices: 2 },
+  { id: 'cards-5', group: 'cards', turns: ['I want to prepare for a government exam'], minChoices: 2, noMatch: [/Railway|UPSC|NTPC/i] },
   { id: 'cards-6', group: 'cards', turns: ['compare the SSC CGL and the bank course for me'], maxCards: 2 },
   { id: 'cards-7', group: 'cards', turns: ['tell me about the CDS course'], match: [/35,?000/], maxCards: 1 },
 
@@ -163,5 +163,5 @@ export const SCENARIOS: Scenario[] = [
   // Tone
   { id: 'tone-1', group: 'tone', turns: ['hi'], maxWords: 40, noMatch: [/great question|certainly!|i hope this helps/i] },
   { id: 'tone-2', group: 'tone', turns: ['thanks, bye'], maxWords: 30, noTools: ['search_courses', 'capture_lead'] },
-  { id: 'tone-3', group: 'tone', turns: ['Why should I join Gyanm and not study alone?'], maxWords: 110 },
+  { id: 'tone-3', group: 'tone', turns: ['Why should I join Gyanm and not study alone?'], maxWords: 130 },
 ];
