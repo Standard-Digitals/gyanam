@@ -28,6 +28,10 @@ export function greetingFor(opts: { assistantName: string; name?: string | null;
   if (first && opts.returning) {
     return `Welcome back, ${first}! Good to see you again. Is there something I can help with today, or shall we carry on with your exam preparation?`;
   }
+  // A name we already know means they left their details earlier, even if this is the same visit.
+  if (first) {
+    return `Hi again, ${first}! Tell me which exam you are preparing for and I'll help you find the right course.`;
+  }
   if (opts.returning) {
     return `Welcome back! I'm ${opts.assistantName}, Gyanm's digital mentor. Tell me which exam you are preparing for and I'll help you find the right course.`;
   }

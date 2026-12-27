@@ -29,7 +29,8 @@ test('greeting: first-timers, returning visitors, and returning visitors we know
   assert.match(g(null, false), /^Hi, I'm Gyanmitra/);
   assert.match(g(null, true), /^Welcome back! I'm Gyanmitra/);
   assert.match(g('Rahul Kumar', true), /^Welcome back, Rahul!/);
-  assert.match(g('Rahul', false), /^Hi, I'm Gyanmitra/, 'a name alone does not make someone a returning visitor');
+  assert.match(g('Rahul', false), /^Hi again, Rahul!/, 'a known name is used straight away, even within the same visit');
+  assert.match(g('1234', false), /^Hi, I'm Gyanmitra/, 'a name that is not usable is not used');
 });
 
 test('the contact card is offered after two messages, once, and never to someone who already left details', () => {
