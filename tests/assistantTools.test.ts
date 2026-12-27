@@ -206,3 +206,10 @@ test('offer_choices refuses next-step "buttons" such as a callback or how to joi
   const onlyActions = await runTool(get('offer_choices'), { options: ['Request a callback', 'How to join', 'Meet the faculty'] }, ctx());
   assert.equal(onlyActions.isError, true);
 });
+
+test('compare_courses works out the price gap itself, so the reply can quote it instead of calculating', async () => {
+  const two = parse((await runTool(get('compare_courses'), { slugs: ['ssc-cgl-2026', 'ibps-po-masterclass'] }, ctx())).text);
+  assert.deepEqual(two.priceGap, { cheaper: 'IBPS & SBI PO Masterclass', by: '₹1,000' });
+  const three = parse((await runTool(get('compare_courses'), { slugs: ['ssc-cgl-2026', 'ibps-po-masterclass', 'assam-adre'] }, ctx())).text);
+  assert.equal(three.priceGap, null, 'a gap is only worked out for two courses');
+});

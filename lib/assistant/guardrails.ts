@@ -125,13 +125,34 @@ const ASKS_PRICE = /\b(?:fees?|price|prices|cost|costs|kitn[ie]|kimat|rate|charg
 
 const ASKED_FOR_MANY = /\b(?:all|every|list|compare|comparison|cheapest|costliest|expensive|sabhi|saare|sab)\b|which courses|what courses|courses do you/i;
 
-/** Three or more different prices in one reply is a catalogue, which the visitor did not ask for unless they asked for the list. */
-export function dumpsCatalogue(reply: string, visitorText: string): boolean {
-  return statedAmounts(reply).filter((n) => n !== 0).length >= 3 && !ASKED_FOR_MANY.test(visitorText);
+const CURRENT_PRICE = /"priceNow":"₹([\d,]+)"/g;
+
+/** The current price of every course the tools returned this turn. A price, a "was" price and a saving are three figures but one course. */
+export function currentPricesIn(toolResultTexts: string[]): Set<number> {
+  const out = new Set<number>();
+  for (const t of toolResultTexts) for (const m of t.matchAll(CURRENT_PRICE)) out.add(parseAmount(m[1]));
+  return out;
+}
+
+/**
+ * A reply that quotes the current price of three or more different courses is a catalogue, which the visitor did not ask for
+ * unless they asked for the list. Without the tool results every stated amount is taken as a current price.
+ */
+export function dumpsCatalogue(reply: string, visitorText: string, currentPrices?: Set<number>): boolean {
+  const stated = statedAmounts(reply).filter((n) => n !== 0);
+  const courses = currentPrices ? stated.filter((n) => currentPrices.has(n)) : stated;
+  return courses.length >= 3 && !ASKED_FOR_MANY.test(visitorText);
+}
+
+// The reviewer's note is not for the visitor. A reply that talks about its own previous draft is answering the note.
+const TALKS_ABOUT_REVIEW = /\b(?:my|the)\s+(?:last|previous|earlier|first)\s+(?:reply|answer|draft|message|response)\b|\breviewer\b|\bthis note\b|\bnothing (?:else )?to trim\b/i;
+
+export function talksAboutReview(reply: string): boolean {
+  return TALKS_ABOUT_REVIEW.test(reply);
 }
 
 export interface ReplyProblem {
-  code: 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump';
+  code: 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump' | 'mentions_review';
   /** Said to the model, so it can fix its own draft. */
   fixInstruction: string;
 }
@@ -162,7 +183,13 @@ export function reviewReply(reply: string, toolResultTexts: string[], visitorTex
       fixInstruction: 'The visitor asked about the fee. State the price of the course you are showing in your text, exactly as the tool returned it, even though the card also shows it.',
     });
   }
-  if (dumpsCatalogue(reply, visitorText)) {
+  if (talksAboutReview(reply)) {
+    problems.push({
+      code: 'mentions_review',
+      fixInstruction: 'Your draft talks about an earlier draft or a note. The visitor has seen none of that. Answer their last message directly, as if for the first time.',
+    });
+  }
+  if (dumpsCatalogue(reply, visitorText, currentPricesIn(toolResultTexts))) {
     problems.push({
       code: 'catalogue_dump',
       fixInstruction:

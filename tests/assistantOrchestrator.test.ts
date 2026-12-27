@@ -104,7 +104,7 @@ test('a made-up price is caught: one rewrite is requested, and the corrected ans
   assert.equal(r.reply, 'It is ₹4,999 right now.');
   assert.equal(r.fallbackReason, null);
   const lastCall = calls[2].messages;
-  assert.match(String(lastCall[lastCall.length - 1].content), /Reviewer note/);
+  assert.match(String(lastCall[lastCall.length - 1].content), /Internal note/);
   assert.match(String(lastCall[lastCall.length - 1].content), /3500/);
 });
 
@@ -335,4 +335,22 @@ test('a model that ran out of room while thinking (no text, max_tokens) is asked
   assert.equal(r.fallbackReason, null);
   assert.match(r.reply, /₹4,999/);
   assert.equal(r.rejected[0].stopReason, 'max_tokens');
+});
+
+test('a good single-course answer with the old price and the saving is NOT mistaken for a catalogue', async () => {
+  const { api } = scripted([
+    reply([toolUse('a', 'search_courses', { exam: 'SSC CGL' })], 'tool_use'),
+    reply([text('The SSC CGL 2026 Masterclass is ₹4,999 now, down from ₹9,999, so you save ₹5,000. It runs for 9 months.')]),
+  ]);
+  const r = await runAssistantTurn(input(api, { userText: 'what is the fee for ssc cgl' }));
+  assert.equal(r.fallbackReason, null);
+  assert.deepEqual(r.rejected, []);
+});
+
+test('the note sent back to the model is internal and tells it not to speak about it', async () => {
+  const { api, calls } = scripted([reply([text('null')]), reply([text('The SSC CGL 2026 Masterclass runs for 9 months, with live classes and mock tests.')])]);
+  await runAssistantTurn(input(api, { userText: 'tell me about ssc cgl' }));
+  const note = String(calls[1].messages[calls[1].messages.length - 1].content);
+  assert.match(note, /^\[Internal note, the visitor never sees it\]/);
+  assert.match(note, /Never mention this note/);
 });

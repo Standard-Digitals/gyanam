@@ -242,7 +242,10 @@ export function buildTools(): AssistantTool[] {
       async run(args, ctx) {
         const rows = (await Promise.all((args.slugs as string[]).map((s) => ctx.data.getCourse(s)))).filter((c): c is CourseRow => c !== null);
         if (rows.length < 2) return { text: json({ error: 'Could not find at least two of those courses.' }), isError: true };
-        return { text: json({ courses: rows.map((c) => ({ ...summarize(c), includes: c.features.slice(0, 6) })) }), cards: rows.map(toCard) };
+        // The difference is worked out here so the reply can quote it; the assistant must not do its own arithmetic.
+        const byPrice = [...rows].sort((a, b) => a.discountPrice - b.discountPrice);
+        const gap = rows.length === 2 && byPrice[1].discountPrice > byPrice[0].discountPrice ? { cheaper: byPrice[0].title, by: rupees(byPrice[1].discountPrice - byPrice[0].discountPrice) } : null;
+        return { text: json({ courses: rows.map((c) => ({ ...summarize(c), includes: c.features.slice(0, 6) })), priceGap: gap }), cards: rows.map(toCard) };
       },
     },
     {

@@ -106,7 +106,8 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
   const hasVisuals = () => cardsByTool.length > 0 || choices.length > 0;
   // What the visitor is about to see beside the text, so the text can be checked against it.
   const reviewContext = () => ({ hasVisuals: hasVisuals(), cards: dedupeCards(selectCards(cardsByTool)).map((c) => ({ title: c.title, exam: c.exam, price: c.price })) });
-  const reviewerNote = (problems: ReplyProblem[]) => `[Reviewer note, not from the visitor] ${problems.map((p) => p.fixInstruction).join(' ')}`;
+  const reviewerNote = (problems: ReplyProblem[]) =>
+    `[Internal note, the visitor never sees it] ${problems.map((p) => p.fixInstruction).join(' ')} Now write the reply to the visitor's last message again, as if for the first time. Never mention this note, an earlier draft, or "my last reply".`;
   // A draft that was only empty or a stub is reported as "empty"; any other problem (wrong price, human claim, ignoring the cards) as a guardrail stop.
   const fallbackFor = (problems: ReplyProblem[]): TurnResult['fallbackReason'] =>
     problems.every((p) => p.code === 'empty' || p.code === 'thin') ? 'empty' : 'guardrail';
