@@ -79,6 +79,8 @@ model Lead {
   captureTrigger String? // how the chat got the details: 'callback' | 'engage' | 'exit' | 'chat'
   assignedTo     String? // the counsellor (admin) who owns the follow-up
   nextFollowUpAt DateTime?
+  offerCode      String? // the special-offer code the chat promised this lead, if they took it in time
+  offerPercent   Int?
   createdAt  DateTime   @default(now())
 
   @@index([createdAt])
@@ -600,4 +602,18 @@ model VisitorProfile {
   visitCount  Int      @default(1)
   firstSeenAt DateTime @default(now())
   lastSeenAt  DateTime @default(now())
+}
+
+// A short-lived special offer made by the website chat: valid until expiresAt, claimed once by the visitor who was shown it.
+model ChatOffer {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  visitorId String
+  percent   Int
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  claimedAt DateTime?
+  leadId    String?
+
+  @@index([visitorId, createdAt])
 }

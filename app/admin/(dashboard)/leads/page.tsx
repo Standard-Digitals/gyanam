@@ -26,6 +26,8 @@ export default async function AdminLeadsPage() {
           assignedTo: l.assignedTo,
           nextFollowUpAt: l.nextFollowUpAt ? l.nextFollowUpAt.toISOString().slice(0, 10) : null,
           consentChannels: l.consentChannels,
+          offerCode: l.offerCode,
+          offerPercent: l.offerPercent,
           createdAt: l.createdAt.toISOString(),
         }))}
       />

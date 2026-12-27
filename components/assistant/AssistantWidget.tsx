@@ -7,7 +7,9 @@ import { Check, MessageCircle, Phone, RotateCcw, Send, ThumbsDown, ThumbsUp, X }
 import type { Card, Choice, CourseCard } from '@/lib/assistant/types';
 import { parseSseBuffer } from '@/lib/assistant/sse';
 import { cleanBatchDate } from '@/lib/assistant/format';
-import { CAPTURE_COPY, exitIntentEligible, firstName, greetingFor, shouldAskForContact, thanksMessage } from '@/lib/assistant/capture';
+import { CAPTURE_COPY, exitIntentEligible, firstName, formatCountdown, greetingFor, shouldAskForContact, thanksMessage } from '@/lib/assistant/capture';
+
+type OfferShown = { code: string; percent: number };
 
 type Variant = 'callback' | 'engage' | 'exit';
 interface Visitor {
@@ -130,8 +132,32 @@ function CourseCardView({ card }: { card: CourseCard }) {
   );
 }
 
-function LeadForm({ variant, conversationId, onDone }: { variant: Variant; conversationId: string | null; onDone: (firstName: string, refId: string) => void }) {
+function LeadForm({ variant, conversationId, onDone }: { variant: Variant; conversationId: string | null; onDone: (firstName: string, refId: string, offer: OfferShown | null) => void }) {
   const copy = CAPTURE_COPY[variant];
+  // A special offer with a real time limit (set by our server) goes with the offered and the exit cards, not with an explicit call-back request.
+  const [offer, setOffer] = useState<{ id: string; percent: number } | null>(null);
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (variant === 'callback') return;
+    let cancelled = false;
+    fetch('/api/assistant/offer', { method: 'POST' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { offer: { id: string; percent: number; secondsLeft: number } | null } | null) => {
+        if (cancelled || !d?.offer) return;
+        setOffer({ id: d.offer.id, percent: d.offer.percent });
+        setLeft(d.offer.secondsLeft);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [variant]);
+  const running = left > 0;
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(t);
+  }, [running]);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -148,14 +174,14 @@ function LeadForm({ variant, conversationId, onDone }: { variant: Variant; conve
       const res = await fetch('/api/assistant/lead', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone, email: email.trim() || undefined, exam: exam || undefined, trigger: variant, consent, conversationId }),
+        body: JSON.stringify({ name, phone, email: email.trim() || undefined, exam: exam || undefined, trigger: variant, consent, conversationId, offerId: offer && left > 0 ? offer.id : undefined }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not send your details. Please try again.');
         return;
       }
-      onDone(data.firstName || firstName(name) || name.trim().split(/\s+/)[0], data.refId);
+      onDone(data.firstName || firstName(name) || name.trim().split(/\s+/)[0], data.refId, data.offer ?? null);
     } catch {
       setError('Could not send your details. Please check your connection.');
     } finally {
@@ -168,6 +194,11 @@ function LeadForm({ variant, conversationId, onDone }: { variant: Variant; conve
     <form onSubmit={submit} className="mt-2 space-y-2 rounded-xl border border-[#F3DCDD] bg-white p-3 shadow-sm">
       <p className="text-[13px] font-bold text-[#1F1A1C]">{copy.title}</p>
       <p className="text-[11.5px] leading-snug text-[#6a6368]">{copy.intro}</p>
+      {offer && (
+        <p className={`rounded-lg px-2.5 py-1.5 text-[11.5px] font-semibold leading-snug ${running ? 'bg-[#FDEAE9] text-[#C12223]' : 'bg-[#F3EBEA] text-[#8A7A7B]'}`}>
+          {running ? `Special offer: ${offer.percent}% off. Share your details within ${formatCountdown(left)} to lock it.` : 'The special offer has ended, but our counsellor will still call you.'}
+        </p>
+      )}
       <input className={field} placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={80} autoComplete="name" />
       <input className={field} placeholder="10-digit mobile number" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} required inputMode="numeric" autoComplete="tel-national" />
       <input className={field} type="email" placeholder="Email (optional)" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} autoComplete="email" />
@@ -461,9 +492,9 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
                     <LeadForm
                       variant={m.variant ?? 'callback'}
                       conversationId={conversationId}
-                      onDone={(first, refId) => {
+                      onDone={(first, refId, offer) => {
                         setVisitor((v) => ({ ...v, name: first, hasLead: true }));
-                        setMessages((p) => [...p.filter((x) => x.id !== m.id), { id: uid(), role: 'assistant', kind: 'lead-done', content: thanksMessage(first, refId), refId }]);
+                        setMessages((p) => [...p.filter((x) => x.id !== m.id), { id: uid(), role: 'assistant', kind: 'lead-done', content: thanksMessage(first, refId, offer), refId }]);
                       }}
                     />
                   </div>

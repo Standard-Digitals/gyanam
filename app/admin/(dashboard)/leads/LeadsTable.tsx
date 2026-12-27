@@ -20,6 +20,8 @@ interface Lead {
   /** A calendar day, YYYY-MM-DD. */
   nextFollowUpAt: string | null;
   consentChannels: string[];
+  offerCode: string | null;
+  offerPercent: number | null;
   createdAt: string;
 }
 
@@ -95,8 +97,8 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
   const handleExport = () => {
     downloadCsv(
       'leads.csv',
-      ['Name', 'Phone', 'Email', 'Exam', 'Notes', 'Source', 'Status', 'Assigned to', 'Next follow-up', 'Agreed to contact by', 'Date'],
-      filteredLeads.map((l) => [l.fullName, l.phone, l.email ?? '', l.targetExam ?? '', l.message ?? '', l.source, l.status, l.assignedTo ?? '', l.nextFollowUpAt ?? '', l.consentChannels.join(' '), new Date(l.createdAt).toLocaleDateString()])
+      ['Name', 'Phone', 'Email', 'Exam', 'Notes', 'Source', 'Status', 'Assigned to', 'Next follow-up', 'Agreed to contact by', 'Offer code', 'Date'],
+      filteredLeads.map((l) => [l.fullName, l.phone, l.email ?? '', l.targetExam ?? '', l.message ?? '', l.source, l.status, l.assignedTo ?? '', l.nextFollowUpAt ?? '', l.consentChannels.join(' '), l.offerCode ?? '', new Date(l.createdAt).toLocaleDateString()])
     );
   };
 
@@ -175,6 +177,7 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
                 <td className="px-3 py-3 font-semibold text-[#1F1A1C]">
                   {lead.fullName}
                   {lead.targetExam && <span className="block text-[11px] font-normal text-[#888888]">{lead.targetExam}</span>}
+                  {lead.offerCode && <span className="block text-[11px] font-bold text-[#C12223]">{lead.offerPercent}% off · {lead.offerCode}</span>}
                 </td>
                 <td className="px-3 py-3 text-[#555555]" title={lead.consentChannels.length ? `Agreed to be contacted by: ${lead.consentChannels.join(', ')}` : undefined}>
                   {lead.phone}

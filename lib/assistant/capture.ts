@@ -72,6 +72,13 @@ export const CAPTURE_COPY: Record<'callback' | 'engage' | 'exit', CaptureCopy> =
   },
 };
 
-export function thanksMessage(first: string, refId: string): string {
-  return `Thanks ${first}! Our counsellor will call you. Your reference is ${refId}. Meanwhile, the free daily quiz (/daily-quiz) and current affairs (/current-affairs) are open for you.`;
+export function thanksMessage(first: string, refId: string, offer: { code: string; percent: number } | null = null): string {
+  const code = offer ? ` Your ${offer.percent}% special discount code is ${offer.code}. Tell the counsellor when you enrol and they will apply it.` : '';
+  return `Thanks ${first}! Our counsellor will call you. Your reference is ${refId}.${code} Meanwhile, the free daily quiz (/daily-quiz) and current affairs (/current-affairs) are open for you.`;
+}
+
+/** m:ss for the countdown on the contact card. */
+export function formatCountdown(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }

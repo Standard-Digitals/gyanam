@@ -5,6 +5,8 @@ import type { AssistantData, MentorRow } from '@/lib/assistant/tools';
 import { cleanConsent, leadMessage } from '@/lib/assistant/leads';
 import { rememberVisitor } from '@/lib/assistant/profile';
 import { notifyNewLead } from '@/lib/mail/notify';
+import { claimOffer } from '@/lib/assistant/offers';
+import { offerNote } from '@/lib/assistant/offer';
 import { mergeFaqs, type CourseRow, type FaqRow, type ResourceRow } from '@/lib/assistant/search';
 import type { Course as PrismaCourse } from '@prisma/client';
 import { HELPDESK_FAQS } from '@/data/helpdeskFaqs';
@@ -82,7 +84,7 @@ export function prismaAssistantData(): AssistantData {
           await prisma.lead.update({ where: { id: existing.id }, data: { message: `${existing.message ?? ''}\n[Follow-up] ${note}`.trim() } });
         }
         if (input.visitorId) await rememberVisitor(input.visitorId, { name: existing.fullName, phone: existing.phone, leadId: existing.id }).catch(() => undefined);
-        return { refId: leadRef(existing.id), duplicate: true };
+        return { refId: leadRef(existing.id), duplicate: true, offer: existing.offerCode && existing.offerPercent ? { code: existing.offerCode, percent: existing.offerPercent } : null };
       }
       const message = leadMessage(input);
       const lead = await prisma.lead.create({
@@ -100,10 +102,25 @@ export function prismaAssistantData(): AssistantData {
         },
       });
       const refId = leadRef(lead.id);
+      // The offer is only good if it is still inside its time limit right now, when the details arrive.
+      let offer: { code: string; percent: number } | null = null;
+      let finalMessage = message;
+      if (input.offerId && input.visitorId) {
+        offer = await claimOffer(input.offerId, input.visitorId, { id: lead.id, phone: lead.phone }).catch((e) => {
+          console.error(`[assistant] could not claim offer: ${e instanceof Error ? e.message : e}`);
+          return null;
+        });
+        if (offer) {
+          finalMessage = `${message}\n${offerNote(offer.percent, offer.code)}`;
+          await prisma.lead
+            .update({ where: { id: lead.id }, data: { offerCode: offer.code, offerPercent: offer.percent, message: finalMessage } })
+            .catch((e) => console.error(`[assistant] could not write the offer on the lead: ${e instanceof Error ? e.message : e}`));
+        }
+      }
       // Neither of these may fail the visitor's request: the lead is already saved.
       if (input.visitorId) await rememberVisitor(input.visitorId, { name: lead.fullName, phone: lead.phone, leadId: lead.id }).catch((e) => console.error(`[assistant] could not remember visitor: ${e instanceof Error ? e.message : e}`));
-      await notifyNewLead({ id: lead.id, fullName: lead.fullName, phone: lead.phone, email: lead.email, targetExam: lead.targetExam, message, source: 'AI_ASSISTANT' }, refId);
-      return { refId, duplicate: false };
+      await notifyNewLead({ id: lead.id, fullName: lead.fullName, phone: lead.phone, email: lead.email, targetExam: lead.targetExam, message: finalMessage, source: 'AI_ASSISTANT' }, refId);
+      return { refId, duplicate: false, offer };
     },
     contact: getSiteContact,
     paymentsLive: isRazorpayConfigured,

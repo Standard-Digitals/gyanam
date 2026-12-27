@@ -13,6 +13,8 @@ export interface LeadCaptureInput {
   visitorId?: string | null;
   /** Channels the visitor agreed to. The contact card names all four; a callback agreed to in chat covers calls only. */
   consentChannels?: string[];
+  /** The special offer the visitor was shown on the contact card, if any (taken only if still valid). */
+  offerId?: string | null;
 }
 
 const TRIGGER_TEXT: Record<CaptureTrigger, string> = {
