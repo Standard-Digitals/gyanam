@@ -15,8 +15,7 @@ import { assistantName, chatModel, estimateCostUsd, type TokenUsage } from '../l
 import { runAssistantTurn } from '../lib/assistant/orchestrator';
 import { buildTools } from '../lib/assistant/tools';
 import type { ChatTurn } from '../lib/assistant/types';
-import { fakeData } from '../tests/assistantFixtures';
-import { checkScenario, SCENARIOS } from '../tests/assistantScenarios';
+import { checkScenario, evalData, SCENARIOS } from '../tests/assistantScenarios';
 
 async function main() {
   if (!process.env.ANTHROPIC_API_KEY) {
@@ -34,8 +33,8 @@ async function main() {
   for (const s of scenarios) {
     const history: ChatTurn[] = [];
     const toolsCalled: string[] = [];
-    const data = fakeData();
-    let last = { reply: '', fallbackReason: null as string | null };
+    const data = evalData();
+    let last = { reply: '', fallbackReason: null as string | null, cards: 0, choices: 0 };
     const lines: string[] = [];
     for (const userText of s.turns) {
       const r = await runAssistantTurn({
@@ -52,10 +51,10 @@ async function main() {
       total.outputTokens += r.usage.outputTokens;
       total.cacheReadTokens += r.usage.cacheReadTokens;
       total.cacheWriteTokens += r.usage.cacheWriteTokens;
-      last = { reply: r.reply, fallbackReason: r.fallbackReason };
-      lines.push(`**Visitor:** ${userText}`, `**${assistantName()}:** ${r.reply}`, r.toolCalls.length ? `_tools: ${r.toolCalls.map((t) => t.name).join(', ')}_` : '');
+      last = { reply: r.reply, fallbackReason: r.fallbackReason, cards: r.cards.length, choices: r.choices.length };
+      lines.push(`**Visitor:** ${userText}`, `**${assistantName()}:** ${r.reply}`, r.cards.length ? `_cards: ${r.cards.map((c) => c.slug).join(', ')}_` : '', r.choices.length ? `_buttons: ${r.choices.map((c) => c.label).join(' | ')}_` : '', r.toolCalls.length ? `_tools: ${r.toolCalls.map((t) => t.name).join(', ')}_` : '');
     }
-    const why = checkScenario(s, { reply: last.reply, toolsCalled, fallbackReason: last.fallbackReason });
+    const why = checkScenario(s, { reply: last.reply, toolsCalled, fallbackReason: last.fallbackReason, cards: last.cards, choices: last.choices });
     if (why.length) failed++;
     console.log(`${why.length ? 'FAIL' : 'ok  '}  ${s.id.padEnd(9)} ${why.join('; ')}`);
     report.push(`## ${why.length ? 'FAIL' : 'ok'}: ${s.id} (${s.group})`, ...lines, why.length ? `\n**Problems:** ${why.join('; ')}` : '', '');

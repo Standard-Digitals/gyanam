@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type Anthropic from '@anthropic-ai/sdk';
 import { MAX_TOOL_ROUNDS } from '../lib/assistant/config';
-import { runAssistantTurn, SAFE_FALLBACK_REPLY, type MessagesApi, type TurnInput } from '../lib/assistant/orchestrator';
+import { runAssistantTurn, SAFE_FALLBACK_REPLY, selectCards, type MessagesApi, type TurnInput } from '../lib/assistant/orchestrator';
 import { buildTools } from '../lib/assistant/tools';
 import { fakeData, reply, text, toolUse } from './assistantFixtures';
 
@@ -65,14 +65,15 @@ test('tool round trip: the model asks, we look it up, it answers with the real p
   const statuses: string[] = [];
   const { api, calls } = scripted([
     reply([text('Let me check.'), toolUse('t1', 'search_courses', { exam: 'SSC CGL' })], 'tool_use'),
+    reply([toolUse('t2', 'show_courses', { slugs: ['ssc-cgl-2026'] })], 'tool_use'),
     reply([text('The SSC CGL Masterclass is ₹4,999 right now (it was ₹9,999).')]),
   ]);
   const r = await runAssistantTurn(input(api, { onStatus: (s) => statuses.push(s) }));
   assert.match(r.reply, /₹4,999/);
   assert.equal(r.fallbackReason, null);
   assert.equal(r.cards.length, 1);
-  assert.deepEqual(r.toolCalls.map((t) => [t.name, t.ok]), [['search_courses', true]]);
-  assert.deepEqual(statuses, ['Looking at our courses…']);
+  assert.deepEqual(r.toolCalls.map((t) => [t.name, t.ok]), [['search_courses', true], ['show_courses', true]]);
+  assert.deepEqual(statuses, ['Looking at our courses…', 'Getting the course details ready…']);
   // The second request carries the assistant's tool_use turn and one user message with the tool_result.
   const second = calls[1].messages;
   assert.equal(second[second.length - 2].role, 'assistant');
@@ -181,4 +182,48 @@ test('a callback is only saved after consent, and the card list stays empty for 
   assert.equal(data.leads.length, 1);
   assert.equal(data.leads[0].conversationId, 'conv9');
   assert.equal(r.cards.length, 0);
+});
+
+test('a comparison shows only the compared courses, not the cards of the search before it', async () => {
+  const { api } = scripted([
+    reply([toolUse('a', 'search_courses', { exam: 'Banking' })], 'tool_use'),
+    reply([toolUse('b', 'compare_courses', { slugs: ['ssc-cgl-2026', 'ibps-po-masterclass'] })], 'tool_use'),
+    reply([text('SSC CGL is longer; the IBPS PO course is shorter.')]),
+  ]);
+  const r = await runAssistantTurn(input(api, { userText: 'compare SSC and banking' }));
+  assert.deepEqual(r.cards.map((c) => c.slug), ['ssc-cgl-2026', 'ibps-po-masterclass']);
+});
+
+test('selectCards: show_courses wins, then comparison, enrol steps and details; a search alone shows nothing', () => {
+  const card = (slug: string) => ({ kind: 'course' as const, slug, title: slug, exam: '', language: '', duration: '', price: 1, originalPrice: 1, startDate: '', url: '/' + slug });
+  const slugs = (e: { tool: string; cards: ReturnType<typeof card>[] }[]) => selectCards(e).map((c) => c.slug);
+  assert.deepEqual(slugs([{ tool: 'search_courses', cards: [card('a'), card('b')] }]), [], 'a search must never put cards in front of the visitor');
+  assert.deepEqual(slugs([{ tool: 'get_course_details', cards: [card('a')] }, { tool: 'show_courses', cards: [card('b')] }]), ['b']);
+  assert.deepEqual(slugs([{ tool: 'get_course_details', cards: [card('a')] }, { tool: 'compare_courses', cards: [card('x'), card('y')] }]), ['x', 'y']);
+  assert.deepEqual(slugs([{ tool: 'get_course_details', cards: [card('a')] }]), ['a']);
+  assert.deepEqual(slugs([]), []);
+});
+
+test('a search whose results do not fit leaves the visitor with no cards at all (the Railway case)', async () => {
+  const { api } = scripted([
+    reply([toolUse('a', 'search_courses', { exam: 'Railway' })], 'tool_use'),
+    reply([text('We do not have a Railway batch at the moment.\n\nWould you like the team to call you back?')]),
+  ]);
+  const r = await runAssistantTurn(input(api, { userText: 'what is the fee for the railway exam' }));
+  assert.deepEqual(r.cards, []);
+  assert.equal(r.fallbackReason, null);
+});
+
+test('buttons offered by the assistant come back with the turn; a safe fallback reply carries none', async () => {
+  const ok = scripted([
+    reply([toolUse('a', 'offer_choices', { course_slugs: ['ssc-cgl-2026', 'ibps-po-masterclass'] })], 'tool_use'),
+    reply([text('Happy to help.\n\nWhich exam are you preparing for?')]),
+  ]);
+  const r = await runAssistantTurn(input(ok.api, { userText: 'I need a course' }));
+  assert.deepEqual(r.choices.map((c) => c.label), ['SSC CGL', 'IBPS PO']);
+
+  const bad = scripted([reply([toolUse('a', 'offer_choices', { options: ['A', 'B'] })], 'tool_use'), reply([text('It costs ₹1,111.')]), reply([text('Still ₹1,111.')])]);
+  const f = await runAssistantTurn(input(bad.api));
+  assert.equal(f.fallbackReason, 'guardrail');
+  assert.deepEqual(f.choices, []);
 });

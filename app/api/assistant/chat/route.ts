@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { assistantName, isAssistantEnabled, limits } from '@/lib/assistant/config';
 import { safePagePath, sanitizeUserText } from '@/lib/assistant/guardrails';
 import { prismaAssistantData } from '@/lib/assistant/data';
-import { chunkReply, clientIp, getAnthropic, hasAnthropicKey, isSameOrigin, newVisitorId, readVisitorId, sse, visitorCookieOptions, VISITOR_COOKIE } from '@/lib/assistant/http';
+import { clientIp, getAnthropic, hasAnthropicKey, isSameOrigin, newVisitorId, readVisitorId, sse, visitorCookieOptions, VISITOR_COOKIE } from '@/lib/assistant/http';
 import { DAY_MS, MINUTE_MS, checkSpendCaps, takeToken } from '@/lib/assistant/limits';
+import { buildReplyEvents } from '@/lib/assistant/events';
 import { runAssistantTurn } from '@/lib/assistant/orchestrator';
 import { countVisitorMessagesToday, getOrCreateConversation, loadHistory, saveAssistantMessage, saveUserMessage, tokensSince, visibleHistory } from '@/lib/assistant/store';
 import { buildTools } from '@/lib/assistant/tools';
@@ -119,13 +120,13 @@ export async function POST(req: NextRequest) {
         });
 
         // The reply is checked in full before anything is shown, then revealed a sentence at a time.
-        const chunks = chunkReply(result.reply);
-        const pause = Math.min(45, Math.floor(2500 / Math.max(1, chunks.length)));
-        for (const chunk of chunks) {
-          send({ type: 'text', delta: chunk });
-          await sleep(pause);
+        const events = buildReplyEvents({ text: result.reply, cards: result.cards, choices: result.choices });
+        const textEvents = events.filter((e) => e.type === 'text').length;
+        const pause = Math.min(45, Math.floor(2500 / Math.max(1, textEvents)));
+        for (const event of events) {
+          send(event);
+          if (event.type === 'text') await sleep(pause);
         }
-        if (result.cards.length > 0) send({ type: 'cards', cards: result.cards });
         send({ type: 'done', messageId });
       } catch (err) {
         console.error(`[assistant] chat failed: ${err instanceof Error ? err.message : String(err)}`);

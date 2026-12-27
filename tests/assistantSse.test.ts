@@ -9,6 +9,8 @@ const EVENTS: StreamEvent[] = [
   { type: 'text', delta: 'आपके लिए यह कोर्स ठीक रहेगा। ' },
   { type: 'text', delta: 'It is ₹4,999 right now.\n\nSecond paragraph.' },
   { type: 'cards', cards: [{ kind: 'course', slug: 's', title: 'T', exam: 'E', language: 'L', duration: 'D', price: 1, originalPrice: 2, startDate: 'S', url: '/courses/s' }] },
+  { type: 'text', delta: 'आप कौन सा exam दे रहे हैं?', part: 'tail' },
+  { type: 'choices', choices: [{ label: 'SSC CGL', message: 'SSC CGL 2026 Masterclass' }, { label: 'Bank PO', message: 'Bank PO & Clerk' }] },
   { type: 'done', messageId: 'm1' },
 ];
 

@@ -43,15 +43,48 @@ test('the schema check really catches what the API rejected', () => {
   assert.equal(schemaProblems(bad, 'compare_courses').length, 2);
 });
 
-test('search_courses returns real prices, a saving worked out by code, and a card per course', async () => {
+test('search_courses returns real prices and a saving worked out by code, and shows the visitor nothing by itself', async () => {
   const out = await runTool(get('search_courses'), { exam: 'SSC CGL' }, ctx());
   const body = parse(out.text);
   assert.equal(body.courses[0].slug, 'ssc-cgl-2026');
   assert.equal(body.courses[0].priceNow, '₹4,999');
   assert.equal(body.courses[0].priceBefore, '₹9,999');
   assert.equal(body.courses[0].youSave, '₹5,000');
-  assert.equal(out.cards?.[0].kind, 'course');
-  assert.equal(out.cards?.[0].url, '/courses/ssc-cgl-2026');
+  assert.equal(out.cards, undefined, 'cards come only from show_courses');
+});
+
+test('show_courses puts exactly the chosen courses in front of the visitor and ignores unknown slugs', async () => {
+  const out = await runTool(get('show_courses'), { slugs: ['ibps-po-masterclass', 'ghost'] }, ctx());
+  assert.deepEqual(out.cards?.map((c) => c.slug), ['ibps-po-masterclass']);
+  assert.equal(out.cards?.[0].url, '/courses/ibps-po-masterclass');
+  assert.equal((await runTool(get('show_courses'), { slugs: ['ghost'] }, ctx())).isError, true);
+  assert.equal((await runTool(get('show_courses'), { slugs: [] }, ctx())).isError, true);
+});
+
+test('list_course_names lists every course, so the assistant knows what we do and do not offer', async () => {
+  const body = parse((await runTool(get('list_course_names'), {}, ctx())).text);
+  assert.deepEqual(body.courses.map((c: { slug: string }) => c.slug), ['ssc-cgl-2026', 'ibps-po-masterclass', 'assam-adre']);
+});
+
+test('offer_choices builds buttons from real courses, or from plain short options', async () => {
+  const fromCourses = await runTool(get('offer_choices'), { course_slugs: ['ssc-cgl-2026', 'ibps-po-masterclass', 'ghost'] }, ctx());
+  assert.deepEqual(fromCourses.choices, [
+    { label: 'SSC CGL', message: 'SSC CGL 2026 Masterclass' },
+    { label: 'IBPS PO', message: 'IBPS & SBI PO Masterclass' },
+  ]);
+  const plain = await runTool(get('offer_choices'), { options: ['PO', 'Clerk', 'Both'] }, ctx());
+  assert.deepEqual(plain.choices?.map((c) => c.label), ['PO', 'Clerk', 'Both']);
+  const mixed = await runTool(get('offer_choices'), { course_slugs: ['assam-adre'], options: ['Not sure'] }, ctx());
+  assert.deepEqual(mixed.choices?.map((c) => c.label), ['Assam ADRE', 'Not sure']);
+});
+
+test('offer_choices needs at least two real buttons, never repeats one, and rejects long or too many options', async () => {
+  assert.equal((await runTool(get('offer_choices'), { options: ['Only one'] }, ctx())).isError, true);
+  assert.equal((await runTool(get('offer_choices'), { course_slugs: ['ghost', 'phantom'] }, ctx())).isError, true);
+  assert.equal((await runTool(get('offer_choices'), {}, ctx())).isError, true);
+  assert.equal((await runTool(get('offer_choices'), { options: ['A', 'a', 'B'] }, ctx())).choices?.length, 2, 'A and a are the same button');
+  assert.equal((await runTool(get('offer_choices'), { options: ['x'.repeat(31), 'B'] }, ctx())).isError, true);
+  assert.equal((await runTool(get('offer_choices'), { options: ['1', '2', '3', '4', '5', '6', '7'] }, ctx())).isError, true);
 });
 
 test('search_courses says so honestly when nothing matches, with no cards', async () => {

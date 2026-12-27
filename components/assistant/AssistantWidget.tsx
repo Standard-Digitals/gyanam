@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Check, MessageCircle, Phone, RotateCcw, Send, ThumbsDown, ThumbsUp, X } from 'lucide-react';
-import type { Card, CourseCard } from '@/lib/assistant/types';
+import type { Card, Choice, CourseCard } from '@/lib/assistant/types';
 import { parseSseBuffer } from '@/lib/assistant/sse';
 import { cleanBatchDate } from '@/lib/assistant/format';
 
@@ -19,6 +19,8 @@ interface Msg {
   role: 'user' | 'assistant';
   content: string;
   cards?: Card[];
+  /** Quick-reply buttons under this message (the closing question). They go away once the visitor replies. */
+  choices?: Choice[];
   /** Server id of an assistant message, once it is saved: needed for the thumbs. */
   serverId?: string;
   feedback?: 1 | -1;
@@ -30,6 +32,8 @@ const STORAGE_KEY = 'gyanm_assistant_conversation';
 const STARTERS = ['Find the right course for me', 'Course fees and offers', 'Where are your centres?', 'Talk to the team'];
 
 const uid = () => Math.random().toString(36).slice(2);
+/** Old buttons are removed as soon as the visitor answers, so they cannot be tapped twice. */
+const withoutChoices = (list: Msg[]): Msg[] => list.map((m) => (m.choices ? { ...m, choices: undefined } : m));
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
 function readStored(): string | null {
@@ -211,15 +215,16 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
       const text = raw.trim();
       if (!text || sending) return;
       if (text.toLowerCase() === 'talk to the team') {
-        setMessages((p) => [...p, { id: uid(), role: 'user', content: text }, { id: uid(), role: 'assistant', content: 'Of course. Leave your details and the team will call you back.', kind: 'lead-form' }]);
+        setMessages((p) => [...withoutChoices(p), { id: uid(), role: 'user', content: text }, { id: uid(), role: 'assistant', content: 'Of course. Leave your details and the team will call you back.', kind: 'lead-form' }]);
         setInput('');
         return;
       }
       setInput('');
-      setMessages((p) => [...p, { id: uid(), role: 'user', content: text }]);
+      setMessages((p) => [...withoutChoices(p), { id: uid(), role: 'user', content: text }]);
       setSending(true);
       setStatus('');
       let assistantStarted = false;
+      let tailStarted = false;
       try {
         const res = await fetch('/api/assistant/chat', {
           method: 'POST',
@@ -248,7 +253,15 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
               setStatus(event.label);
             } else if (event.type === 'text') {
               setStatus('');
-              if (!assistantStarted) {
+              if (event.part === 'tail') {
+                // The closing question is its own message, after the cards.
+                if (!tailStarted) {
+                  tailStarted = true;
+                  setMessages((p) => [...p, { id: uid(), role: 'assistant', content: event.delta }]);
+                } else {
+                  patchLast((m) => ({ ...m, content: m.content + event.delta }));
+                }
+              } else if (!assistantStarted) {
                 assistantStarted = true;
                 setMessages((p) => [...p, { id: uid(), role: 'assistant', content: event.delta }]);
               } else {
@@ -256,6 +269,8 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
               }
             } else if (event.type === 'cards') {
               patchLast((m) => ({ ...m, cards: event.cards }));
+            } else if (event.type === 'choices') {
+              patchLast((m) => ({ ...m, choices: event.choices }));
             } else if (event.type === 'done') {
               patchLast((m) => ({ ...m, serverId: event.messageId }));
             } else if (event.type === 'error') {
@@ -355,6 +370,15 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
                   </div>
                 )}
                 {m.cards?.map((c) => (c.kind === 'course' ? <div key={c.slug} className="w-[92%]"><CourseCardView card={c} /></div> : null))}
+                {m.choices && m.choices.length > 0 && (
+                  <div className="mt-2 flex max-w-[94%] flex-wrap gap-2">
+                    {m.choices.map((c) => (
+                      <button key={c.label} type="button" disabled={sending} onClick={() => send(c.message)} className="rounded-full border border-[#E8C9CA] bg-white px-3 py-1.5 text-left text-xs font-semibold text-[#C12223] transition hover:bg-[#FDEAE9] disabled:opacity-50">
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {m.role === 'assistant' && m.serverId && !m.kind && (
                   <div className="mt-1 flex items-center gap-1 pl-1 text-[#a99fa3]">
                     <button type="button" onClick={() => vote(m, 1)} aria-label="Helpful" className={`rounded p-1 transition hover:text-[#1c7a3a] ${m.feedback === 1 ? 'text-[#1c7a3a]' : ''}`}>

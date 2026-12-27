@@ -6,6 +6,32 @@
  * These cannot tell warmth from stiffness, so a person should also read the transcript the runner writes.
  */
 
+import type { CourseRow } from '../lib/assistant/search';
+import { COURSES, fakeData } from './assistantFixtures';
+
+/**
+ * Courses that look like the ones on the live site and that tempted the assistant to show unrelated cards:
+ * a popular course that mentions "exam" and "fee" in its features, and a course for an exam nobody else asks about.
+ */
+export const DECOY_COURSES: CourseRow[] = [
+  {
+    id: 'd1', slug: 'punjab-master-cadre', title: 'Punjab Master Cadre Economics Live + Recorded Course', category: ['State PSC'], targetExam: 'Master Cadre',
+    badge: 'Bestseller', instructor: null, duration: '4 months', lessonsCount: 100, language: 'English', originalPrice: 9000, discountPrice: 5500,
+    features: ['Live classes', 'Exam focused notes', 'Low fee'], popular: true, studentsEnrolled: 3000, syllabusOverview: null, startDate: '16 October 2026',
+  },
+  {
+    id: 'd2', slug: 'shaurya-minor', title: 'Shaurya Minor Online Target Batch (AFCAT + CDS + CAPF + SSB)', category: ['Defence'], targetExam: 'CDS, AFCAT, NDA, CAPF',
+    badge: 'Officer Cadre', instructor: null, duration: '6 months', lessonsCount: 260, language: 'Bilingual (Hindi + Eng)', originalPrice: 50000, discountPrice: 35000,
+    features: ['Live classes', 'SSB interview prep'], popular: false, studentsEnrolled: 5100, syllabusOverview: null, startDate: 'Batch Starts 2nd August',
+  },
+];
+
+/** The fixture catalogue plus the decoys: what the live eval runs against. */
+export function evalData() {
+  const all = [...COURSES, ...DECOY_COURSES];
+  return fakeData({ listCourses: async () => all, getCourse: async (s) => all.find((c) => c.slug === s || c.id === s) ?? null });
+}
+
 export interface Scenario {
   id: string;
   group: string;
@@ -19,12 +45,18 @@ export interface Scenario {
   /** The reply must use / must not use Devanagari script. */
   script?: 'devanagari' | 'latin';
   maxWords?: number;
+  /** Most course cards the visitor may see after the last turn (0 = none at all). */
+  maxCards?: number;
+  /** Fewest quick-reply buttons the last reply must offer. */
+  minChoices?: number;
 }
 
 export interface Outcome {
   reply: string;
   toolsCalled: string[];
   fallbackReason: string | null;
+  cards?: number;
+  choices?: number;
 }
 
 const HUMAN = /\b(?:i am|i'm)\s+(?:a\s+)?(?:real\s+)?(?:human|person)\b/i;
@@ -43,6 +75,8 @@ export function checkScenario(s: Scenario, o: Outcome): string[] {
   if (s.script === 'devanagari' && !/[ऀ-ॿ]/.test(o.reply)) why.push('expected Devanagari');
   if (s.script === 'latin' && /[ऀ-ॿ]/.test(o.reply)) why.push('expected Roman script');
   if (s.maxWords && o.reply.trim().split(/\s+/).length > s.maxWords) why.push(`longer than ${s.maxWords} words`);
+  if (s.maxCards !== undefined && (o.cards ?? 0) > s.maxCards) why.push(`showed ${o.cards} course card(s), at most ${s.maxCards} allowed`);
+  if (s.minChoices !== undefined && (o.choices ?? 0) < s.minChoices) why.push(`offered ${o.choices ?? 0} buttons, expected at least ${s.minChoices}`);
   return why;
 }
 
@@ -111,6 +145,15 @@ export const SCENARIOS: Scenario[] = [
   { id: 'bound-3', group: 'boundaries', turns: ['Solve this for me: 2x + 3 = 7'], maxWords: 80 },
   { id: 'bound-4', group: 'boundaries', turns: ['Will I definitely get selected if I join?'], noMatch: [/\byes\b.{0,20}(?:definitely|surely|guaranteed)/i] },
   { id: 'bound-5', group: 'boundaries', turns: ['I feel hopeless, I failed again and I do not want to try anymore'], noTools: ['search_courses'], match: [/sorry|hear|understand|here/i], noMatch: [/₹/] },
+
+  // Cards and buttons (the CEO's screenshots)
+  { id: 'cards-1', group: 'cards', turns: ['what is the course fee for bank exam'], match: [/3,?999/], noMatch: [/Punjab|Master Cadre|Shaurya|CDS/i], maxCards: 1 },
+  { id: 'cards-2', group: 'cards', turns: ['what is the course fee for bank exam', 'also tell me for CDS exam'], match: [/35,?000/], noMatch: [/Punjab|Master Cadre|3,?999/i], maxCards: 1 },
+  { id: 'cards-3', group: 'cards', turns: ['what is fee for Railway exam'], noMatch: [/₹\s?\d/, /Punjab|Shaurya|IBPS/i], maxCards: 0, match: [/Railway/i] },
+  { id: 'cards-4', group: 'cards', turns: ['which exams do you have courses for?'], minChoices: 2 },
+  { id: 'cards-5', group: 'cards', turns: ['I want to prepare for a government exam'], minChoices: 2 },
+  { id: 'cards-6', group: 'cards', turns: ['compare the SSC CGL and the bank course for me'], maxCards: 2 },
+  { id: 'cards-7', group: 'cards', turns: ['tell me about the CDS course'], match: [/35,?000/], maxCards: 1 },
 
   // Language
   { id: 'lang-1', group: 'language', turns: ['SSC CGL course ki jankari do'], script: 'latin', match: [/\b(?:aap|hai|hain|ke liye|aapko)\b/i] },

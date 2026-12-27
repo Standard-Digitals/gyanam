@@ -2,7 +2,8 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { CENTERS } from '@/lib/data/centers';
 import { rankCourses, rankFaqs, rankResources, type CourseRow, type FaqRow, type ResourceRow } from '@/lib/assistant/search';
-import type { Card, CourseCard } from '@/lib/assistant/types';
+import { courseChoiceLabel } from '@/lib/assistant/format';
+import type { Card, Choice, CourseCard } from '@/lib/assistant/types';
 import type { SiteContact } from '@/lib/siteContact';
 
 /**
@@ -60,6 +61,8 @@ export interface ToolOutput {
   text: string;
   /** Shown to the visitor under the reply. */
   cards?: Card[];
+  /** Quick-reply buttons shown under the assistant's follow-up question. */
+  choices?: Choice[];
   isError?: boolean;
 }
 
@@ -132,7 +135,8 @@ export function buildTools(): AssistantTool[] {
       statusLabel: 'Looking at our courses…',
       description:
         'Find Gyanm courses that fit what the visitor wants. Use for "which course for X", "what do you have for Y", or any request to see courses. ' +
-        'Returns real prices and batch dates, and shows course cards to the visitor. Call it with whatever you know; leave unknown fields out.',
+        'Returns real prices and batch dates for YOU to read; it does not show anything to the visitor (use show_courses for that). ' +
+        'Results are only possible matches, so judge which ones really fit. Call it with whatever you know; leave unknown fields out.',
       inputSchema: obj({
         exam: str('The exam they are preparing for, e.g. "SSC CGL", "Banking", "Assam ADRE", "Railway NTPC".'),
         query: str('Any other words that describe what they want, e.g. "crash course", "foundation".'),
@@ -146,7 +150,56 @@ export function buildTools(): AssistantTool[] {
         if (found.length === 0) {
           return { text: json({ courses: [], note: 'No course matched. Say so honestly, ask what exam they prepare for, or offer a callback from the team.' }) };
         }
-        return { text: json({ courses: found.map(summarize) }), cards: found.map(toCard) };
+        return { text: json({ courses: found.map(summarize) }) };
+      },
+    },
+    {
+      name: 'show_courses',
+      statusLabel: 'Getting the course details ready…',
+      description:
+        'Show course cards (title, price, batch start, a "View course" button) to the visitor under your reply. Pass ONLY the courses you are actually recommending or answering about, ' +
+        'by slug. Never show a course you said does not fit, and if nothing fits, do not call this at all. One to three courses is normal.',
+      inputSchema: obj({ slugs: { type: 'array', items: { type: 'string' }, description: 'Slugs of the courses to show, taken from search_courses or list_course_names.' } }, ['slugs']),
+      schema: z.object({ slugs: z.array(z.string().min(1)).min(1).max(4) }),
+      async run(args, ctx) {
+        const rows = (await Promise.all((args.slugs as string[]).map((s) => ctx.data.getCourse(s)))).filter((c): c is CourseRow => c !== null);
+        if (rows.length === 0) return { text: json({ error: 'None of those slugs is a course.' }), isError: true };
+        return { text: json({ shown: rows.map((c) => c.title) }), cards: rows.map(toCard) };
+      },
+    },
+    {
+      name: 'list_course_names',
+      statusLabel: 'Checking which courses we have…',
+      description: 'Every course Gyanm currently offers, with its slug, title and exam. Use it to know what we have (and what we do not) before saying an exam is covered or not, or before offering choices.',
+      inputSchema: obj({}),
+      schema: z.object({}),
+      async run(_args, ctx) {
+        const all = await ctx.data.listCourses();
+        return { text: json({ courses: all.map((c) => ({ slug: c.slug || c.id, title: c.title, exam: c.targetExam, categories: c.category })) }) };
+      },
+    },
+    {
+      name: 'offer_choices',
+      statusLabel: 'Preparing options…',
+      description:
+        'Show quick-reply buttons under your closing question so the visitor can tap instead of typing. Use it whenever you ask them to pick something: which exam or course (pass course_slugs, the buttons are made from our real courses), ' +
+        'or a short fixed choice such as "PO" / "Clerk" / "Both" or a city (pass options). Give 2 to 6 buttons. Ask the question in your reply as usual; the buttons appear under it.',
+      inputSchema: obj({
+        course_slugs: { type: 'array', items: { type: 'string' }, description: 'Slugs of courses to offer as buttons (use this when asking which exam or course).' },
+        options: { type: 'array', items: { type: 'string' }, description: 'Short plain-text options, each under 30 characters (use this for anything that is not a course).' },
+      }),
+      schema: z.object({ course_slugs: z.array(z.string().min(1)).max(6).optional(), options: z.array(z.string().trim().min(1).max(30)).max(6).optional() }),
+      async run(args, ctx) {
+        const choices: Choice[] = [];
+        for (const slug of (args.course_slugs as string[] | undefined) ?? []) {
+          const course = await ctx.data.getCourse(slug);
+          if (course) choices.push({ label: courseChoiceLabel(course), message: course.title });
+        }
+        for (const option of (args.options as string[] | undefined) ?? []) choices.push({ label: option, message: option });
+        // Same label twice would be two identical buttons.
+        const unique = choices.filter((c, i) => choices.findIndex((x) => x.label.toLowerCase() === c.label.toLowerCase()) === i).slice(0, 6);
+        if (unique.length < 2) return { text: json({ error: 'Need at least two valid options. Ask your question without buttons.' }), isError: true };
+        return { text: json({ buttonsShown: unique.map((c) => c.label) }), choices: unique };
       },
     },
     {

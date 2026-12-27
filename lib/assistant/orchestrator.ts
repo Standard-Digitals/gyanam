@@ -3,7 +3,7 @@ import { MAX_OUTPUT_TOKENS, MAX_TOOL_ROUNDS, chatEffort, chatModel, type TokenUs
 import { reviewReply, type ReplyProblem } from '@/lib/assistant/guardrails';
 import { dynamicContext, visitorSystemPrompt } from '@/lib/assistant/prompt';
 import { runTool, toApiTools, type AssistantTool, type ToolContext } from '@/lib/assistant/tools';
-import type { Card, ChatTurn } from '@/lib/assistant/types';
+import type { Card, ChatTurn, Choice } from '@/lib/assistant/types';
 
 /**
  * One assistant turn: the visitor's message goes to Claude with the tools; whenever Claude asks for a
@@ -34,6 +34,8 @@ export interface TurnInput {
 export interface TurnResult {
   reply: string;
   cards: Card[];
+  /** Quick-reply buttons for the closing question (the last offer_choices call of the turn). */
+  choices: Choice[];
   toolCalls: { name: string; ok: boolean; ms: number }[];
   usage: TokenUsage;
   model: string;
@@ -67,7 +69,8 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
   const model = chatModel();
   const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
   const toolCalls: TurnResult['toolCalls'] = [];
-  const cards: Card[] = [];
+  const cardsByTool: { tool: string; cards: Card[] }[] = [];
+  let choices: Choice[] = [];
   const toolResultTexts: string[] = [];
   const toolsByName = new Map(input.tools.map((t) => [t.name, t]));
   const apiTools = toApiTools(input.tools);
@@ -82,7 +85,8 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
 
   const finish = (reply: string, fallbackReason: TurnResult['fallbackReason']): TurnResult => ({
     reply,
-    cards: fallbackReason ? [] : dedupeCards(cards),
+    cards: fallbackReason ? [] : dedupeCards(selectCards(cardsByTool)),
+    choices: fallbackReason ? [] : choices,
     toolCalls,
     usage,
     model,
@@ -122,7 +126,8 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
             const out = await runTool(tool, use.input, input.toolContext);
             toolCalls.push({ name: tool.name, ok: !out.isError, ms: out.ms });
             toolResultTexts.push(out.text);
-            if (out.cards) cards.push(...out.cards);
+            if (out.cards) cardsByTool.push({ tool: tool.name, cards: out.cards });
+            if (out.choices) choices = out.choices;
             return { type: 'tool_result', tool_use_id: use.id, content: out.text, ...(out.isError ? { is_error: true } : {}) };
           })
         );
@@ -145,6 +150,21 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
     console.error(`[assistant] turn failed: ${err instanceof Error ? err.message : String(err)}`);
     return finish(SAFE_FALLBACK_REPLY, 'error');
   }
+}
+
+/**
+ * Which cards the visitor sees. Searching never shows cards by itself, so a loosely matching course cannot sneak
+ * in. The assistant shows the courses it is recommending with show_courses, and those win. If it did not, a
+ * lookup the visitor clearly asked for still shows its course: a comparison, then enrol steps, then details.
+ */
+const CARD_PRIORITY = ['show_courses', 'compare_courses', 'get_enroll_info', 'get_course_details'];
+
+export function selectCards(entries: { tool: string; cards: Card[] }[]): Card[] {
+  for (const tool of CARD_PRIORITY) {
+    const chosen = entries.filter((e) => e.tool === tool);
+    if (chosen.length > 0) return chosen.flatMap((e) => e.cards);
+  }
+  return [];
 }
 
 function dedupeCards(cards: Card[]): Card[] {

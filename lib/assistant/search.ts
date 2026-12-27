@@ -7,6 +7,8 @@ const STOPWORDS = new Set([
   'a', 'an', 'the', 'is', 'are', 'for', 'of', 'to', 'in', 'on', 'and', 'or', 'me', 'my', 'i', 'you', 'we', 'it',
   'do', 'does', 'can', 'what', 'which', 'how', 'any', 'about', 'with', 'this', 'that', 'there', 'please', 'tell',
   'mujhe', 'mera', 'meri', 'mere', 'hai', 'hain', 'ka', 'ki', 'ke', 'ko', 'se', 'mein', 'me', 'kya', 'kaun', 'kaunsa', 'kab', 'aap', 'hum',
+  // Words that appear in nearly every course title, so matching on them says nothing about what the visitor wants.
+  'course', 'courses', 'batch', 'batches', 'class', 'classes', 'live', 'online', 'offline', 'recorded', 'complete', 'koi', 'bhi', 'dono', 'farak', 'liye',
 ]);
 
 export function tokenize(text: string): string[] {
@@ -92,6 +94,7 @@ export function rankCourses(courses: CourseRow[], q: CourseQuery, limit = 4): Co
     }))
     .filter((x) => x.score >= 1)
     .sort((a, b) => b.score - a.score)
+    .filter((x, _i, all) => x.score >= all[0].score * 0.5) // drop weak matches next to a strong one
     .slice(0, limit)
     .map((x) => x.c);
 }

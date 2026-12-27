@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mergeFaqs, rankCourses, rankFaqs, rankResources, tokenize } from '../lib/assistant/search';
 import { COURSES, FAQS, RESOURCES } from './assistantFixtures';
 
-test('tokenize drops filler words in English and Hinglish', () => {
-  assert.deepEqual(tokenize('Mujhe SSC CGL ke liye course chahiye'), ['ssc', 'cgl', 'liye', 'course', 'chahiye']);
+test('tokenize drops filler words, and words found in every course title, in English and Hinglish', () => {
+  assert.deepEqual(tokenize('Mujhe SSC CGL ke liye course chahiye'), ['ssc', 'cgl', 'chahiye']);
 });
 
 test('rankCourses finds a course by exam name, and by a partial word', () => {
@@ -45,4 +45,11 @@ test('mergeFaqs keeps admin FAQs first and drops a helpdesk FAQ that asks the sa
   const merged = mergeFaqs(admin, FAQS);
   assert.deepEqual(merged.map((f) => f.id), ['a1', 'f1']);
   assert.equal(merged[0].answer, 'Admin edited answer');
+});
+
+test('everyday words that sit in nearly every title do not make unrelated courses match', () => {
+  const extra = { ...COURSES[2], id: 'c9', slug: 'punjab-cadre', title: 'Punjab Master Cadre Live + Recorded Course', targetExam: 'Master Cadre', category: ['State PSC'], features: ['Live classes'] };
+  const pool = [...COURSES, extra];
+  assert.deepEqual(rankCourses(pool, { query: 'banking course live batch' }).map((c) => c.slug), ['ibps-po-masterclass']);
+  assert.deepEqual(rankCourses(pool, { query: 'course' }).length, pool.length, 'a query of only everyday words falls back to the popular list');
 });
