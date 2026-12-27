@@ -255,6 +255,8 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
       .then((r) => (r.ok ? r.json() : { messages: [] }))
       .then((d: { messages: { id: string; role: 'user' | 'assistant'; content: string; feedback: number | null }[] }) => {
         if (d.messages?.length) {
+          // What they asked before the reload still counts towards offering the contact card.
+          userMessages.current = Math.max(userMessages.current, d.messages.filter((m) => m.role === 'user').length);
           setMessages(d.messages.map((m) => ({ id: m.id, serverId: m.id, role: m.role, content: m.content, feedback: m.feedback === 1 ? 1 : m.feedback === -1 ? -1 : undefined })));
         }
       })
