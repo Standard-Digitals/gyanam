@@ -162,10 +162,8 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
             <tr className="border-b border-[#F3DCDD] text-left text-[11px] uppercase text-[#888888] font-bold font-plexmono tracking-wide">
               <th className="px-4 py-3">Name</th>
               <th className="px-4 py-3">Phone</th>
-              <th className="px-4 py-3">Exam</th>
               <th className="px-4 py-3">Notes</th>
               <th className="px-4 py-3">Source</th>
-              <th className="px-4 py-3">Date</th>
               <th className="px-4 py-3">Assigned to</th>
               <th className="px-4 py-3">Follow-up</th>
               <th className="px-4 py-3">Status</th>
@@ -174,15 +172,19 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
           <tbody>
             {filteredLeads.map((lead) => (
               <tr key={lead.id} className="border-b border-[#F3DCDD] last:border-0 hover:bg-[#FFF9F9] transition-colors">
-                <td className="px-4 py-3 font-semibold text-[#1F1A1C]">{lead.fullName}</td>
+                <td className="px-4 py-3 font-semibold text-[#1F1A1C]">
+                  {lead.fullName}
+                  {lead.targetExam && <span className="block text-[11px] font-normal text-[#888888]">{lead.targetExam}</span>}
+                </td>
                 <td className="px-4 py-3 text-[#555555]" title={lead.consentChannels.length ? `Agreed to be contacted by: ${lead.consentChannels.join(', ')}` : undefined}>
                   {lead.phone}
                   {lead.email && <span className="block text-[11px] text-[#888888]">{lead.email}</span>}
                 </td>
-                <td className="px-4 py-3 text-[#555555]">{lead.targetExam || '—'}</td>
-                <td className="px-4 py-3 text-[#555555] text-xs max-w-[220px] truncate" title={lead.message || ''}>{lead.message || '—'}</td>
-                <td className="px-4 py-3 text-[#555555] text-xs">{lead.source.replace(/_/g, ' ')}</td>
-                <td className="px-4 py-3 text-[#888888] text-xs">{new Date(lead.createdAt).toLocaleDateString()}</td>
+                <td className="px-4 py-3 text-[#555555] text-xs max-w-[160px] truncate" title={lead.message || ''}>{lead.message || '—'}</td>
+                <td className="px-4 py-3 text-[#555555] text-xs">
+                  {lead.source.replace(/_/g, ' ')}
+                  <span className="block text-[11px] text-[#888888]">{new Date(lead.createdAt).toLocaleDateString()}</span>
+                </td>
                 <td className="px-4 py-3">
                   <select
                     value={lead.assignedTo ?? ''}
@@ -228,7 +230,7 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
             ))}
             {filteredLeads.length === 0 && (
               <tr>
-                <td colSpan={9} className="px-4 py-8 text-center text-[#888888] text-sm">
+                <td colSpan={7} className="px-4 py-8 text-center text-[#888888] text-sm">
                   {activeCount > 0 ? 'No leads match these filters.' : 'No leads yet.'}
                 </td>
               </tr>
