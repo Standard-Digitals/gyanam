@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CAPTURE_COPY, exitIntentEligible, firstName, greetingFor, isNewVisit, shouldAskForContact, thanksMessage, VISIT_GAP_MS } from '../lib/assistant/capture';
+import { CAPTURE_COPY, exitIntentEligible, firstName, greetingFor, isNewVisit, MAX_NUDGES, NUDGE_AFTER_MS, nudgeText, shouldAskForContact, shouldNudge, thanksMessage, VISIT_GAP_MS } from '../lib/assistant/capture';
 import { cleanConsent, leadMessage } from '../lib/assistant/leads';
 import { dynamicContext } from '../lib/assistant/prompt';
 
@@ -75,4 +75,29 @@ test('the assistant is told who it is talking to, and not to ask again for detai
   assert.doesNotMatch(stranger, /name is/);
   assert.match(stranger, /contact form after a couple of messages/);
   assert.doesNotMatch(dynamicContext({ today: '2027-01-10' }), /contact/i, 'no visitor information, nothing said about it');
+});
+
+const QUIET = { now: 1_000_000 + NUDGE_AFTER_MS, lastEventAt: 1_000_000, shown: 0, chatOpen: false, hasLead: false, path: '/' };
+
+test('a nudge comes after 2.5 quiet minutes, not before', () => {
+  assert.equal(NUDGE_AFTER_MS, 150_000);
+  assert.equal(shouldNudge(QUIET), true);
+  assert.equal(shouldNudge({ ...QUIET, now: QUIET.now - 1 }), false);
+});
+
+test('no nudge while the chat is open, once details are left, after three, or on checkout and login pages', () => {
+  assert.equal(shouldNudge({ ...QUIET, chatOpen: true }), false);
+  assert.equal(shouldNudge({ ...QUIET, hasLead: true }), false);
+  assert.equal(shouldNudge({ ...QUIET, shown: MAX_NUDGES - 1 }), true);
+  assert.equal(shouldNudge({ ...QUIET, shown: MAX_NUDGES }), false);
+  for (const path of ['/checkout', '/checkout/pay', '/payment/success', '/cart', '/login', '/register']) assert.equal(shouldNudge({ ...QUIET, path }), false, path);
+  assert.equal(shouldNudge({ ...QUIET, path: '/courses/ssc-cgl-2026' }), true);
+});
+
+test('nudge words: help first, a counsellor last, a course page gets a course question, and never a discount', () => {
+  assert.match(nudgeText(1, '/'), /which course is right/);
+  assert.match(nudgeText(1, '/courses/ssc-cgl-2026'), /this course/);
+  assert.match(nudgeText(2, '/'), /which exam/);
+  assert.match(nudgeText(3, '/'), /counsellor/);
+  for (const n of [1, 2, 3]) assert.doesNotMatch(nudgeText(n, '/courses/x'), /discount|offer|% off|free/i, `nudge ${n}`);
 });

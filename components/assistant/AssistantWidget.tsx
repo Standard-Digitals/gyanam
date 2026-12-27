@@ -7,7 +7,7 @@ import { Check, MessageCircle, Phone, RotateCcw, Send, ThumbsDown, ThumbsUp, X }
 import type { Card, Choice, CourseCard } from '@/lib/assistant/types';
 import { parseSseBuffer } from '@/lib/assistant/sse';
 import { cleanBatchDate } from '@/lib/assistant/format';
-import { CAPTURE_COPY, exitIntentEligible, firstName, formatCountdown, greetingFor, shouldAskForContact, thanksMessage } from '@/lib/assistant/capture';
+import { CAPTURE_COPY, exitIntentEligible, firstName, formatCountdown, greetingFor, MAX_NUDGES, nudgeText, shouldAskForContact, shouldNudge, thanksMessage } from '@/lib/assistant/capture';
 
 type OfferShown = { code: string; percent: number };
 
@@ -43,6 +43,7 @@ interface Msg {
 const STORAGE_KEY = 'gyanm_assistant_conversation';
 const ASKED_FLAG = 'gyanm_contact_asked';
 const EXIT_FLAG = 'gyanm_exit_shown';
+const NUDGE_KEY = 'gyanm_nudges';
 const STARTERS = ['Find the right course for me', 'Course fees and offers', 'Where are your centres?', 'Talk to the team'];
 
 const uid = () => Math.random().toString(36).slice(2);
@@ -230,6 +231,11 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
   const hasLeadRef = useRef(false);
   const userMessages = useRef(0);
   const enteredAt = useRef(Date.now());
+  // The small bubble beside the closed chat button.
+  const [nudge, setNudge] = useState<{ text: string; attempt: number } | null>(null);
+  const lastEventAt = useRef(Date.now());
+  const nudgesShown = useRef(0);
+  const openRef = useRef(false);
 
   const hidden = pathname.startsWith('/dashboard') || pathname.startsWith('/admin');
 
@@ -281,6 +287,49 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [hidden]);
+
+  // Opening or closing the chat counts as something happening on the page, and an open chat is never nudged.
+  useEffect(() => {
+    openRef.current = open;
+    lastEventAt.current = Date.now();
+    if (open) setNudge(null);
+  }, [open]);
+
+  // After 2.5 quiet minutes with the chat closed and no details left, a small bubble offers help. At most three a session, never over a form
+  // or a payment page, and it goes away by itself.
+  useEffect(() => {
+    if (hidden) return;
+    lastEventAt.current = Date.now(); // moving to another page is activity too
+    try {
+      nudgesShown.current = Number(sessionStorage.getItem(NUDGE_KEY)) || 0;
+    } catch {
+      // storage blocked: the count restarts on every page, which is acceptable
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') lastEventAt.current = Date.now();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    let hideTimer: ReturnType<typeof setTimeout> | undefined;
+    const tick = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (!shouldNudge({ now: Date.now(), lastEventAt: lastEventAt.current, shown: nudgesShown.current, chatOpen: openRef.current, hasLead: hasLeadRef.current, path: pathname })) return;
+      nudgesShown.current += 1;
+      try {
+        sessionStorage.setItem(NUDGE_KEY, String(nudgesShown.current));
+      } catch {
+        // see above
+      }
+      lastEventAt.current = Date.now();
+      setNudge({ text: nudgeText(nudgesShown.current, pathname), attempt: nudgesShown.current });
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => setNudge(null), 20000);
+    }, 5000);
+    return () => {
+      clearInterval(tick);
+      clearTimeout(hideTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [hidden, pathname]);
 
   // Bring back the visible chat after a full page reload.
   useEffect(() => {
@@ -338,6 +387,7 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
       }
       setInput('');
       userMessages.current += 1;
+      lastEventAt.current = Date.now();
       setMessages((p) => [...withoutChoices(p), { id: uid(), role: 'user', content: text }]);
       setSending(true);
       setStatus('');
@@ -428,12 +478,34 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
     userMessages.current = 0;
   };
 
+  // Tapping the bubble opens the chat. The last nudge offers a counsellor, so it opens straight onto the contact card.
+  const openFromNudge = () => {
+    const askForContact = nudge?.attempt === MAX_NUDGES && !hasLeadRef.current && !readFlag(ASKED_FLAG);
+    setNudge(null);
+    setOpen(true);
+    if (askForContact) {
+      writeFlag(ASKED_FLAG);
+      setMessages((p) => (p.some((m) => m.kind === 'lead-form') ? p : [...withoutChoices(p), { id: uid(), role: 'assistant', content: '', kind: 'lead-form', variant: 'engage' }]));
+    }
+  };
+
   if (hidden) return null;
 
   const showStarters = messages.length === 0;
 
   return (
     <>
+      {!open && nudge && (
+        <div role="status" className="fixed bottom-[88px] right-6 z-50 max-w-[260px] rounded-2xl rounded-br-sm border border-[#F3DCDD] bg-white p-3 pr-8 text-[13px] leading-snug text-[#1F1A1C] shadow-xl">
+          <button type="button" onClick={openFromNudge} className="text-left focus:outline-none focus-visible:underline">
+            {nudge.text}
+          </button>
+          <button type="button" onClick={() => setNudge(null)} aria-label="Dismiss" className="absolute right-1.5 top-1.5 rounded p-1 text-[#8A7A7B] hover:text-[#1F1A1C]">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {!open && (
         <button
           type="button"

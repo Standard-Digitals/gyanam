@@ -77,6 +77,39 @@ export function thanksMessage(first: string, refId: string, offer: { code: strin
   return `Thanks ${first}! Our counsellor will call you. Your reference is ${refId}.${code} Meanwhile, the free daily quiz (/daily-quiz) and current affairs (/current-affairs) are open for you.`;
 }
 
+/** A small bubble beside the closed chat button, after this long with nothing happening on the page. */
+export const NUDGE_AFTER_MS = 150_000;
+export const MAX_NUDGES = 3;
+/** Pages where a nudge would get in the way of what the visitor is doing. */
+const NO_NUDGE_PATH = /^\/(checkout|payment|cart|login|register|signup|forgot)/i;
+
+export interface NudgeState {
+  now: number;
+  /** The last thing that happened on the page: load, a nudge, opening or closing the chat, a message, a page change. */
+  lastEventAt: number;
+  shown: number;
+  chatOpen: boolean;
+  hasLead: boolean;
+  path: string;
+}
+
+export function shouldNudge(s: NudgeState): boolean {
+  if (s.chatOpen || s.hasLead || s.shown >= MAX_NUDGES) return false;
+  if (NO_NUDGE_PATH.test(s.path)) return false;
+  return s.now - s.lastEventAt >= NUDGE_AFTER_MS;
+}
+
+/** The words for the Nth nudge (1-based). The first two offer help; the last offers a counsellor. None mention a discount. */
+export function nudgeText(attempt: number, path: string): string {
+  if (attempt <= 1) {
+    return /^\/courses\/[^/]+/.test(path)
+      ? 'Questions about this course? I can tell you the fee, the batch date and what is included.'
+      : 'Not sure which course is right for you? Ask me, it takes a minute.';
+  }
+  if (attempt === 2) return 'Tell me which exam you are preparing for and I will point you to the right batch.';
+  return 'Want a counsellor to call you with the right course for your exam? Tap to share your number.';
+}
+
 /** m:ss for the countdown on the contact card. */
 export function formatCountdown(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));

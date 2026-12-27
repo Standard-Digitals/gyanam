@@ -177,7 +177,7 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
                 <td className="px-3 py-3 font-semibold text-[#1F1A1C]">
                   {lead.fullName}
                   {lead.targetExam && <span className="block text-[11px] font-normal text-[#888888]">{lead.targetExam}</span>}
-                  {lead.offerCode && <span className="block text-[11px] font-bold text-[#C12223]">{lead.offerPercent}% off · {lead.offerCode}</span>}
+                  {lead.offerCode && <span className="block whitespace-nowrap text-[11px] font-bold text-[#C12223]">{lead.offerPercent}% off · {lead.offerCode}</span>}
                 </td>
                 <td className="px-3 py-3 text-[#555555]" title={lead.consentChannels.length ? `Agreed to be contacted by: ${lead.consentChannels.join(', ')}` : undefined}>
                   {lead.phone}
