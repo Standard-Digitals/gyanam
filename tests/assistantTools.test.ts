@@ -64,6 +64,8 @@ test('show_courses puts exactly the chosen courses in front of the visitor and i
 test('list_course_names lists every course, so the assistant knows what we do and do not offer', async () => {
   const body = parse((await runTool(get('list_course_names'), {}, ctx())).text);
   assert.deepEqual(body.courses.map((c: { slug: string }) => c.slug), ['ssc-cgl-2026', 'ibps-po-masterclass', 'assam-adre']);
+  assert.deepEqual(body.courses.map((c: { priceNow: string }) => c.priceNow), ['₹4,999', '₹3,999', '₹2,999']);
+  assert.equal(body.cheapest, 'Assam ADRE 3.0 Special', 'so "what is the cheapest course" is answered from all courses, not from a few search hits');
 });
 
 test('offer_choices builds buttons from real courses, or from plain short options', async () => {

@@ -227,3 +227,55 @@ test('buttons offered by the assistant come back with the turn; a safe fallback 
   assert.equal(f.fallbackReason, 'guardrail');
   assert.deepEqual(f.choices, []);
 });
+
+test('text written in the same message as show_courses / offer_choices is the answer (no second round, nothing lost)', async () => {
+  const { api, calls } = scripted([
+    reply([toolUse('a', 'search_courses', { exam: 'SSC CGL' })], 'tool_use'),
+    reply([text('The SSC CGL Masterclass is ₹4,999 right now.\n\nWhich language do you prefer?'), toolUse('b', 'show_courses', { slugs: ['ssc-cgl-2026'] }), toolUse('c', 'offer_choices', { options: ['Hindi', 'English'] })], 'tool_use'),
+    reply([text('Done.')]),
+  ]);
+  const r = await runAssistantTurn(input(api));
+  assert.equal(r.reply, 'The SSC CGL Masterclass is ₹4,999 right now.\n\nWhich language do you prefer?');
+  assert.deepEqual(r.cards.map((c) => c.slug), ['ssc-cgl-2026']);
+  assert.deepEqual(r.choices.map((c) => c.label), ['Hindi', 'English']);
+  assert.equal(calls.length, 2, 'the follow-up "Done." message was never needed');
+});
+
+test('cards or buttons asked for with no text: the model is called again and its next message is the answer', async () => {
+  const { api, calls } = scripted([
+    reply([toolUse('a', 'show_courses', { slugs: ['ibps-po-masterclass'] })], 'tool_use'),
+    reply([text('The IBPS PO course is ₹3,999 and runs for 6 months.')]),
+  ]);
+  const r = await runAssistantTurn(input(api, { userText: 'what is the price of the IBPS PO course?' }));
+  assert.equal(r.reply, 'The IBPS PO course is ₹3,999 and runs for 6 months.');
+  assert.equal(calls.length, 2);
+});
+
+test('a filler line next to a data lookup is not the answer', async () => {
+  const { api } = scripted([
+    reply([text('Let me check that for you.'), toolUse('a', 'get_faculty', {})], 'tool_use'),
+    reply([text("Our faculty include Rahul Sir for Quantitative Aptitude and Neha Ma'am for Reasoning.")]),
+  ]);
+  const r = await runAssistantTurn(input(api, { userText: 'who are your faculty?' }));
+  assert.match(r.reply, /Rahul Sir/);
+  assert.doesNotMatch(r.reply, /Let me check/);
+});
+
+test('a placeholder reply ("null", "Done.") next to cards is sent back once for a real answer', async () => {
+  const { api, calls } = scripted([
+    reply([toolUse('a', 'show_courses', { slugs: ['ssc-cgl-2026'] })], 'tool_use'),
+    reply([text('Done.')]),
+    reply([text('The SSC CGL Masterclass is ₹4,999 and starts on 15 Jan 2027, with 420 lessons over 9 months.')]),
+  ]);
+  const r = await runAssistantTurn(input(api, { userText: 'tell me about the SSC CGL course' }));
+  assert.match(r.reply, /420 lessons/);
+  assert.equal(r.fallbackReason, null);
+  assert.match(String(calls[2].messages[calls[2].messages.length - 1].content), /almost nothing/);
+});
+
+test('a stub that keeps coming back ends in the safe reply, not in "Done."', async () => {
+  const { api } = scripted([reply([toolUse('a', 'show_courses', { slugs: ['ssc-cgl-2026'] })], 'tool_use'), reply([text('Done.')]), reply([text('null')])]);
+  const r = await runAssistantTurn(input(api));
+  assert.equal(r.reply, SAFE_FALLBACK_REPLY);
+  assert.deepEqual(r.cards, []);
+});

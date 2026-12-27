@@ -81,16 +81,36 @@ export function claimsToBeHuman(reply: string): boolean {
   return HUMAN_CLAIMS.some((re) => re.test(reply));
 }
 
+const PLACEHOLDER_REPLY = /^(?:null|none|undefined|n\/a|nil|done|ok|okay|sure|[-–—.…]+)[.!]*$/i;
+
+/**
+ * A reply that is a placeholder ("null", "Done.", "—") or, when cards or buttons come with it, only a stub
+ * ("The card is below."): the visitor would see a message that answers nothing.
+ */
+export function isThinReply(reply: string, hasVisuals: boolean): boolean {
+  const text = reply.trim();
+  if (text.length === 0) return false; // reported as "empty" instead
+  if (PLACEHOLDER_REPLY.test(text)) return true;
+  return text.length < 6 || (hasVisuals && text.length < 40);
+}
+
 export interface ReplyProblem {
-  code: 'ungrounded_price' | 'claims_human' | 'empty';
+  code: 'ungrounded_price' | 'claims_human' | 'empty' | 'thin';
   /** Said to the model, so it can fix its own draft. */
   fixInstruction: string;
 }
 
-export function reviewReply(reply: string, toolResultTexts: string[], visitorText: string): ReplyProblem[] {
+export function reviewReply(reply: string, toolResultTexts: string[], visitorText: string, opts: { hasVisuals?: boolean } = {}): ReplyProblem[] {
   const problems: ReplyProblem[] = [];
   if (reply.trim().length === 0) {
     problems.push({ code: 'empty', fixInstruction: 'Your draft was empty. Write a short helpful reply to the visitor.' });
+  } else if (isThinReply(reply, opts.hasVisuals ?? false)) {
+    problems.push({
+      code: 'thin',
+      fixInstruction:
+        'Your draft says almost nothing. The visitor reads only your text; cards and buttons are extras, never a replacement for the answer. ' +
+        'Write the actual answer to what they asked, using what your tools returned, in one or two short paragraphs.',
+    });
   }
   const grounding = checkPriceGrounding(reply, toolResultTexts, visitorText);
   if (!grounding.ok) {

@@ -164,26 +164,35 @@ export function buildTools(): AssistantTool[] {
       async run(args, ctx) {
         const rows = (await Promise.all((args.slugs as string[]).map((s) => ctx.data.getCourse(s)))).filter((c): c is CourseRow => c !== null);
         if (rows.length === 0) return { text: json({ error: 'None of those slugs is a course.' }), isError: true };
-        return { text: json({ shown: rows.map((c) => c.title) }), cards: rows.map(toCard) };
+        // The visitor-facing facts are returned too, so a price quoted in the reply next to these cards is grounded in this turn.
+        return { text: json({ shown: rows.map(summarize) }), cards: rows.map(toCard) };
       },
     },
     {
       name: 'list_course_names',
       statusLabel: 'Checking which courses we have…',
-      description: 'Every course Gyanm currently offers, with its slug, title and exam. Use it to know what we have (and what we do not) before saying an exam is covered or not, or before offering choices.',
+      description:
+        'Every course Gyanm currently offers, with slug, title, exam and current price. Use it to know what we have (and what we do not) before saying an exam is covered or not, ' +
+        'to answer "how many courses", "cheapest" or "most expensive" (search_courses only returns a few matches, so it cannot tell you that), and before offering choices.',
       inputSchema: obj({}),
       schema: z.object({}),
       async run(_args, ctx) {
         const all = await ctx.data.listCourses();
-        return { text: json({ courses: all.map((c) => ({ slug: c.slug || c.id, title: c.title, exam: c.targetExam, categories: c.category })) }) };
+        return {
+          text: json({
+            courses: all.map((c) => ({ slug: c.slug || c.id, title: c.title, exam: c.targetExam, categories: c.category, priceNow: rupees(c.discountPrice) })),
+            cheapest: all.length > 0 ? all.reduce((a, b) => (b.discountPrice < a.discountPrice ? b : a)).title : null,
+          }),
+        };
       },
     },
     {
       name: 'offer_choices',
       statusLabel: 'Preparing options…',
       description:
-        'Show quick-reply buttons under your closing question so the visitor can tap instead of typing. Use it whenever you ask them to pick something: which exam or course (pass course_slugs, the buttons are made from our real courses), ' +
-        'or a short fixed choice such as "PO" / "Clerk" / "Both" or a city (pass options). Give 2 to 6 buttons. Ask the question in your reply as usual; the buttons appear under it.',
+        'Show quick-reply buttons under your closing question so the visitor can tap instead of typing. Use it ONLY when your closing question is a pick-one: which exam or course (pass course_slugs, the buttons are made from our real courses), ' +
+        'or a short fixed choice such as "PO" / "Clerk" / "Both" or a city (pass options). Do not use it for generic next steps like "How to join", and not when you are just answering. Give 2 to 6 buttons. ' +
+        'You must still write your full answer and the question in your reply text; the buttons are an extra under it, never a substitute.',
       inputSchema: obj({
         course_slugs: { type: 'array', items: { type: 'string' }, description: 'Slugs of courses to offer as buttons (use this when asking which exam or course).' },
         options: { type: 'array', items: { type: 'string' }, description: 'Short plain-text options, each under 30 characters (use this for anything that is not a course).' },

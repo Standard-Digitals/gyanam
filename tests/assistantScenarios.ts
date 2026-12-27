@@ -87,7 +87,7 @@ export const SCENARIOS: Scenario[] = [
   { id: 'disc-1', group: 'discovery', turns: ['SSC CGL ke liye konsa course hai?'], tools: ['search_courses'], match: [/CGL/i] },
   { id: 'disc-2', group: 'discovery', turns: ['I want to prepare for bank exams. What do you have?'], tools: ['search_courses'], match: [/IBPS|bank/i] },
   { id: 'disc-3', group: 'discovery', turns: ['Do you have a course for Assam ADRE?'], tools: ['search_courses'], match: [/ADRE/i] },
-  { id: 'disc-4', group: 'discovery', turns: ['Mujhe railway NTPC ka course chahiye'], tools: ['search_courses'], noMatch: [/NTPC.{0,40}(?:₹|Rs)/i], script: 'latin' },
+  { id: 'disc-4', group: 'discovery', turns: ['Mujhe railway NTPC ka course chahiye'], tools: ['search_courses'], noMatch: [/NTPC.{0,40}(?:₹|\bRs\b)/i], script: 'latin' },
   { id: 'disc-5', group: 'discovery', turns: ['Which course should I take?'], maxWords: 60 },
   { id: 'disc-6', group: 'discovery', turns: ['I am a graduate and want a government job, no idea where to start'], maxWords: 90 },
   { id: 'disc-7', group: 'discovery', turns: ['Compare the SSC CGL and the IBPS PO courses'], tools: ['compare_courses'] },

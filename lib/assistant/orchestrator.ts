@@ -44,6 +44,10 @@ export interface TurnResult {
   fallbackReason: 'refusal' | 'guardrail' | 'error' | 'empty' | null;
 }
 
+/** Tools that only decide what is shown beside the reply. The text written with them is the answer itself. */
+const PRESENTATION_TOOLS = new Set(['show_courses', 'offer_choices']);
+const MIN_ANSWER_CHARS = 20;
+
 export const SAFE_FALLBACK_REPLY =
   'Sorry, I could not put that together properly. Could I have our team call you back so they can help you directly? Share your name and mobile number and I will pass it on.';
 
@@ -94,6 +98,12 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
     fallbackReason,
   });
 
+  const hasVisuals = () => cardsByTool.length > 0 || choices.length > 0;
+  const reviewerNote = (problems: ReplyProblem[]) => `[Reviewer note, not from the visitor] ${problems.map((p) => p.fixInstruction).join(' ')}`;
+  // A wrong price or a human claim is reported as a guardrail stop; a draft that was merely empty or a stub as "empty".
+  const fallbackFor = (problems: ReplyProblem[]): TurnResult['fallbackReason'] =>
+    problems.some((p) => p.code === 'ungrounded_price' || p.code === 'claims_human') ? 'guardrail' : 'empty';
+
   let rewrites = 0;
   try {
     for (let round = 0; round <= MAX_TOOL_ROUNDS + 1; round++) {
@@ -131,19 +141,31 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
             return { type: 'tool_result', tool_use_id: use.id, content: out.text, ...(out.isError ? { is_error: true } : {}) };
           })
         );
+        // When the model writes its answer in the same message as the cards/buttons it asks to show, that text IS the
+        // answer. Waiting for another message would drop it ("Done.", "The card is below.") and cost another round.
+        const answerWithPresentation = textOf(response.content);
+        if (uses.length > 0 && uses.every((u) => PRESENTATION_TOOLS.has(u.name)) && answerWithPresentation.length >= MIN_ANSWER_CHARS) {
+          const problems = reviewReply(answerWithPresentation, toolResultTexts, input.userText, { hasVisuals: hasVisuals() });
+          if (problems.length === 0) return finish(answerWithPresentation, null);
+          if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, fallbackFor(problems));
+          rewrites++;
+          messages.push({ role: 'user', content: [...results, { type: 'text', text: reviewerNote(problems) }] });
+          continue;
+        }
+
         // All results of one assistant message go back together in a single user message.
         messages.push({ role: 'user', content: results });
         continue;
       }
 
       const draft = textOf(response.content);
-      const problems: ReplyProblem[] = reviewReply(draft, toolResultTexts, input.userText);
+      const problems: ReplyProblem[] = reviewReply(draft, toolResultTexts, input.userText, { hasVisuals: hasVisuals() });
       if (problems.length === 0) return finish(draft, null);
 
-      if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, problems.some((p) => p.code === 'empty') ? 'empty' : 'guardrail');
+      if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, fallbackFor(problems));
       rewrites++;
       messages.push({ role: 'assistant', content: draft || '(no reply)' });
-      messages.push({ role: 'user', content: `[Reviewer note, not from the visitor] ${problems.map((p) => p.fixInstruction).join(' ')}` });
+      messages.push({ role: 'user', content: reviewerNote(problems) });
     }
     return finish(SAFE_FALLBACK_REPLY, 'guardrail');
   } catch (err) {

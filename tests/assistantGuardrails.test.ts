@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkPriceGrounding, claimsToBeHuman, reviewReply, safePagePath, sanitizeUserText, statedAmounts } from '../lib/assistant/guardrails';
+import { checkPriceGrounding, claimsToBeHuman, isThinReply, reviewReply, safePagePath, sanitizeUserText, statedAmounts } from '../lib/assistant/guardrails';
 
 test('statedAmounts finds rupee amounts in the usual written forms', () => {
   assert.deepEqual(statedAmounts('It is ₹4,999 now'), [4999]);
@@ -63,4 +63,19 @@ test('only a plain site path is accepted as the current page (it goes into the s
   assert.equal(safePagePath('https://evil.example/x'), null);
   assert.equal(safePagePath('/' + 'a'.repeat(300)), null);
   assert.equal(safePagePath(undefined), null);
+});
+
+test('placeholder or stub replies are caught, real short replies are not', () => {
+  for (const bad of ['null', 'Null.', '—', 'Done.', 'ok', 'None', '...']) assert.equal(isThinReply(bad, false), true, bad);
+  assert.equal(isThinReply("I've put the course card below.", true), true, 'a stub next to cards answers nothing');
+  assert.equal(isThinReply("I've put the course card below.", false), false, 'the same sentence with no cards is just a sentence');
+  assert.equal(isThinReply('Welcome, take care!', false), false);
+  assert.equal(isThinReply('The SSC CGL batch is ₹4,999 and starts on 28th July. It runs for 8 months.', true), false);
+  assert.equal(isThinReply('', false), false, 'empty is reported separately');
+});
+
+test('reviewReply flags a thin reply with an instruction that says what to do', () => {
+  const problems = reviewReply('Done.', [], 'tell me about the CDS course', { hasVisuals: true });
+  assert.deepEqual(problems.map((p) => p.code), ['thin']);
+  assert.match(problems[0].fixInstruction, /actual answer/);
 });
