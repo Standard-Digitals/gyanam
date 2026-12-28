@@ -5,18 +5,23 @@ import AccountMenu from './AccountMenu';
 import CommandPalette from './_components/CommandPalette';
 import NotificationBell, { type NotificationItem } from './_components/NotificationBell';
 import { NAV_GROUPS } from './_components/navConfig';
+import { canAccess, counsellorLeadFilter } from '@/lib/adminAccess';
 
 export default async function AdminDashboardLayout({ children }: { children: React.ReactNode }) {
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const [admin, newLeads, openTickets, pendingOrders, newEnrollments, studentsCount, notifPrefs] = await Promise.all([
-    getCurrentAdmin(),
-    prisma.lead.count({ where: { status: 'NEW' } }),
-    prisma.supportTicket.count({ where: { status: 'OPEN' } }),
-    prisma.order.count({ where: { orderStatus: 'PLACED' } }),
-    prisma.enrollment.count({ where: { enrolledAt: { gte: since24h } } }),
-    prisma.user.count(),
+  const admin = await getCurrentAdmin();
+  const role = admin?.role ?? '';
+  // A counsellor is told only about their own leads, and is not even counted the tickets, orders or students.
+  const counsellor = role === 'counsellor' && admin !== null;
+  const [newLeads, openTickets, pendingOrders, newEnrollments, studentsCount, notifPrefs] = await Promise.all([
+    prisma.lead.count({ where: { status: 'NEW', ...(counsellor && admin ? counsellorLeadFilter(admin.email) : {}) } }),
+    counsellor ? 0 : prisma.supportTicket.count({ where: { status: 'OPEN' } }),
+    counsellor ? 0 : prisma.order.count({ where: { orderStatus: 'PLACED' } }),
+    counsellor ? 0 : prisma.enrollment.count({ where: { enrolledAt: { gte: since24h } } }),
+    counsellor ? 0 : prisma.user.count(),
     prisma.notificationPreference.upsert({ where: { id: 'default' }, update: {}, create: { id: 'default' } }),
   ]);
+  const navGroups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => canAccess(role, i.href)) })).filter((g) => g.items.length > 0);
   const adminProfile = admin ? await prisma.adminUser.findUnique({ where: { id: admin.adminId }, select: { name: true } }) : null;
   const initial = admin?.email?.[0]?.toUpperCase() ?? 'A';
 
@@ -45,7 +50,7 @@ export default async function AdminDashboardLayout({ children }: { children: Rea
           </div>
 
           <nav className="space-y-5">
-            {NAV_GROUPS.map((group) => (
+            {navGroups.map((group) => (
               <div key={group.label}>
                 <p className="px-3 mb-1.5 text-[10px] font-plexmono uppercase tracking-widest text-white/35 font-semibold">
                   {group.label}
@@ -84,7 +89,7 @@ export default async function AdminDashboardLayout({ children }: { children: Rea
 
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-10 bg-white/80 backdrop-blur-md border-b border-[#F3DCDD] px-8 py-3.5 flex items-center justify-between gap-4">
-          <CommandPalette />
+          <CommandPalette role={role} />
           <div className="flex items-center gap-3 ml-auto">
             <NotificationBell items={notifications} />
             <div className="w-8 h-8 rounded-full bg-[#FDEAEA] flex items-center justify-center text-[#C12223] text-xs font-black shrink-0">

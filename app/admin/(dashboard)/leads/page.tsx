@@ -1,11 +1,15 @@
 import { prisma } from '@/lib/prisma';
 import Link from 'next/link';
 import LeadsTable from './LeadsTable';
+import { getCurrentAdmin } from '@/lib/adminSession';
+import { counsellorLeadFilter } from '@/lib/adminAccess';
 import { PageHeader } from '../_components/AdminUI';
 
 export default async function AdminLeadsPage() {
+  const current = await getCurrentAdmin();
+  const counsellor = current?.role === 'counsellor';
   const [leads, admins] = await Promise.all([
-    prisma.lead.findMany({ orderBy: { createdAt: 'desc' } }),
+    prisma.lead.findMany({ where: counsellor && current ? counsellorLeadFilter(current.email) : {}, orderBy: { createdAt: 'desc' } }),
     prisma.adminUser.findMany({ select: { name: true, email: true, role: true }, orderBy: { createdAt: 'asc' } }),
   ]);
 
@@ -15,9 +19,11 @@ export default async function AdminLeadsPage() {
         title="Leads Inbox"
         subtitle={`${leads.length} total`}
         action={
+          counsellor ? undefined : (
           <Link href="/admin/leads/routing" className="rounded-xl border border-[#F3DCDD] bg-white px-3.5 py-2 text-xs font-bold text-[#1F1A1C]">
             Counsellor routing
           </Link>
+          )
         }
       />
       <LeadsTable

@@ -3,10 +3,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
 import { NAV_GROUPS } from './navConfig';
+import { canAccess } from '@/lib/adminAccess';
 
 const ALL_ITEMS = NAV_GROUPS.flatMap((g) => g.items.map((item) => ({ ...item, group: g.label })));
 
-export default function CommandPalette() {
+export default function CommandPalette({ role = '' }: { role?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -14,9 +15,10 @@ export default function CommandPalette() {
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return ALL_ITEMS;
-    return ALL_ITEMS.filter((item) => item.label.toLowerCase().includes(q) || item.group.toLowerCase().includes(q));
-  }, [query]);
+    const allowed = ALL_ITEMS.filter((item) => canAccess(role, item.href));
+    if (!q) return allowed;
+    return allowed.filter((item) => item.label.toLowerCase().includes(q) || item.group.toLowerCase().includes(q));
+  }, [query, role]);
 
   const go = (href: string) => {
     setOpen(false);
