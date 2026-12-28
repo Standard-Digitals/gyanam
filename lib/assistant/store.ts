@@ -4,16 +4,22 @@ import type { ChatTurn } from '@/lib/assistant/types';
 
 /** Chat persistence. A conversation always belongs to one visitor id; anything else is treated as not found. */
 
-export async function getOrCreateConversation(opts: { conversationId?: string | null; visitorId: string; pageUrl?: string | null }): Promise<string> {
+export async function getOrCreateConversation(opts: { conversationId?: string | null; visitorId: string; pageUrl?: string | null; mode?: 'visitor' | 'student'; userId?: string | null }): Promise<string> {
   if (opts.conversationId) {
     const existing = await prisma.assistantConversation.findFirst({ where: { id: opts.conversationId, visitorId: opts.visitorId }, select: { id: true } });
     if (existing) return existing.id;
   }
   const created = await prisma.assistantConversation.create({
-    data: { visitorId: opts.visitorId, pageUrl: opts.pageUrl?.slice(0, 300) ?? null },
+    data: { visitorId: opts.visitorId, pageUrl: opts.pageUrl?.slice(0, 300) ?? null, ...(opts.mode ? { mode: opts.mode } : {}), ...(opts.userId ? { userId: opts.userId } : {}) },
     select: { id: true },
   });
   return created.id;
+}
+
+/** The id of a student's latest chat with the study mentor, if they have had one. */
+export async function latestStudentConversation(userId: string): Promise<string | null> {
+  const c = await prisma.assistantConversation.findFirst({ where: { userId, mode: 'student' }, orderBy: { lastActiveAt: 'desc' }, select: { id: true } });
+  return c?.id ?? null;
 }
 
 /** The course card the visitor was last shown in this chat. */

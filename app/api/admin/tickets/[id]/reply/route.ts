@@ -58,6 +58,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       await prisma.aiMentorMessage.create({
         data: { userId: student.id, role: 'assistant', kind: 'faculty', content: `[${ticket.ticketNumber}]\n${reply}` },
       });
+      // And into their chat with the new study mentor, if they have one (best effort: the reply is already saved and emailed).
+      try {
+        const convo = await prisma.assistantConversation.findFirst({ where: { userId: student.id, mode: 'student' }, orderBy: { lastActiveAt: 'desc' }, select: { id: true } });
+        if (convo) await prisma.assistantMessage.create({ data: { conversationId: convo.id, role: 'assistant', content: `[${ticket.ticketNumber}]\n${reply}` } });
+      } catch (err) {
+        console.error('[student-mentor] could not deliver the faculty reply to the new chat: ' + (err instanceof Error ? err.message : String(err)));
+      }
       delivered = true;
     }
   }

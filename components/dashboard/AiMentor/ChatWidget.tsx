@@ -8,6 +8,7 @@ import { CoursesTab } from './CoursesTab';
 import { QuizTab } from './QuizTab';
 import { OnboardingFlow } from './OnboardingFlow';
 import { RichText } from './RichText';
+import { StudentChat } from './StudentChat';
 import { PREP_SUGGESTIONS, GENERAL_SUGGESTIONS } from '@/lib/aiMentorPrompts';
 
 interface ChatMessage {
@@ -39,8 +40,11 @@ const TABS = [
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
-export function ChatWidget() {
+/** `newMentor`: the Chat tab talks to the new study mentor (Claude). The other tabs are the same either way. */
+export function ChatWidget({ newMentor = false }: { newMentor?: boolean }) {
   const [open, setOpen] = useState(false);
+  // A request made from another tab ("talk to a counsellor") that the new mentor's chat picks up.
+  const [pendingToMentor, setPendingToMentor] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>('chat');
   // Set when "My Plan" sends the student to My Mistakes specifically to review wrong answers
   // (as opposed to tapping the "My Mistakes" nav tab directly) — jumps straight into the guided
@@ -57,7 +61,7 @@ export function ChatWidget() {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open || loaded) return;
+    if (newMentor || !open || loaded) return;
     fetch('/api/dashboard/ai-mentor/messages')
       .then((res) => res.json())
       .then((data) => {
@@ -77,7 +81,7 @@ export function ChatWidget() {
   // admin panel, on their own time), so check quietly now and then and slot in any faculty message
   // not seen yet. Only faculty messages are merged — everything else on screen is already live.
   useEffect(() => {
-    if (!open || !loaded) return;
+    if (newMentor || !open || !loaded) return;
     const timer = setInterval(() => {
       fetch('/api/dashboard/ai-mentor/messages')
         .then((res) => (res.ok ? res.json() : null))
@@ -159,7 +163,8 @@ export function ChatWidget() {
 
   const handleTalkToCounsellor = () => {
     setTab('chat');
-    send('talk to a counsellor');
+    if (newMentor) setPendingToMentor('I would like to talk to a counsellor.');
+    else send('talk to a counsellor');
   };
 
   const handleBrowseCourses = () => setTab('courses');
@@ -248,7 +253,9 @@ export function ChatWidget() {
           </div>
 
           <div className="flex-1 min-h-0 w-full max-w-2xl mx-auto flex flex-col overflow-hidden">
-            {tab === 'chat' && loaded && messages.length === 0 && !onboardingResolved ? (
+            {tab === 'chat' && newMentor ? (
+              <StudentChat pending={pendingToMentor} onPendingHandled={() => setPendingToMentor(null)} />
+            ) : tab === 'chat' && loaded && messages.length === 0 && !onboardingResolved ? (
               <OnboardingFlow
                 onSkip={() => {
                   setIsGeneralVisitor(true);

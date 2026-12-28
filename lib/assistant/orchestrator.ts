@@ -23,6 +23,10 @@ export interface TurnInput {
   userText: string;
   pageUrl?: string | null;
   visitor?: VisitorContext;
+  /** Replaces the website visitor's instructions (the student mentor has its own). */
+  systemPrompt?: string;
+  /** Extra facts for this turn, added to the short block after the cached instructions. */
+  extraContext?: string;
   assistantName: string;
   tools: AssistantTool[];
   toolContext: ToolContext;
@@ -89,8 +93,8 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
   const today = (input.now?.() ?? new Date()).toISOString().slice(0, 10);
 
   const system: Anthropic.TextBlockParam[] = [
-    { type: 'text', text: visitorSystemPrompt(input.assistantName), cache_control: { type: 'ephemeral' } },
-    { type: 'text', text: dynamicContext({ today, pageUrl: input.pageUrl, visitor: input.visitor }) },
+    { type: 'text', text: input.systemPrompt ?? visitorSystemPrompt(input.assistantName), cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: [dynamicContext({ today, pageUrl: input.pageUrl, visitor: input.visitor }), input.extraContext].filter(Boolean).join('\n') },
   ];
 
   const messages: Anthropic.MessageParam[] = [...input.history.map((t): Anthropic.MessageParam => ({ role: t.role, content: t.content })), { role: 'user', content: input.userText }];

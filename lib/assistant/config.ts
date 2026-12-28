@@ -15,6 +15,14 @@ export function isAssistantEnabled(): boolean {
   return isOn(process.env.ASSISTANT_V3) && !isOn(process.env.ASSISTANT_KILL_SWITCH);
 }
 
+/**
+ * `STUDENT_ASSISTANT=on` turns on the new study mentor for signed-in students. It is off until it is switched on; the website
+ * assistant's kill switch turns it off too.
+ */
+export function isStudentAssistantEnabled(): boolean {
+  return isOn(process.env.STUDENT_ASSISTANT) && !isOn(process.env.ASSISTANT_KILL_SWITCH);
+}
+
 /** What the assistant is called in the chat. The brand decision is still open, so it is configurable. */
 export function assistantName(): string {
   return process.env.ASSISTANT_NAME?.trim() || 'Gyanmitra';

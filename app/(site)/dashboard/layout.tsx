@@ -6,6 +6,7 @@ import { DashboardNotificationBell } from '@/components/dashboard/DashboardNotif
 import { DashboardAccountMenu } from '@/components/dashboard/DashboardAccountMenu';
 import { SidebarNav, BottomNav } from '@/components/dashboard/DashboardNav';
 import { ChatWidget } from '@/components/dashboard/AiMentor/ChatWidget';
+import { isStudentAssistantEnabled } from '@/lib/assistant/config';
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUserProfile();
@@ -77,7 +78,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       </div>
 
       <BottomNav />
-      <ChatWidget />
+      <ChatWidget newMentor={isStudentAssistantEnabled()} />
     </div>
   );
 }

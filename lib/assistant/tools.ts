@@ -6,6 +6,7 @@ import { courseChoiceLabel } from '@/lib/assistant/format';
 import type { Card, Choice, CourseCard } from '@/lib/assistant/types';
 import type { SiteContact } from '@/lib/siteContact';
 import type { LeadCaptureInput } from '@/lib/assistant/leads';
+import type { StudentData } from '@/lib/assistant/studentTools';
 
 /**
  * What the assistant can look up or do for a website visitor. Each tool reads our own database (through
@@ -51,6 +52,8 @@ export interface ToolContext {
   /** The cookie id of the visitor, so details they hand over are remembered against them. */
   visitorId?: string | null;
   data: AssistantData;
+  /** The signed-in student's own data, when the chat is the student mentor. Fixed by the server from their login. */
+  student?: StudentData;
 }
 
 export interface ToolOutput {
@@ -76,7 +79,7 @@ export interface AssistantTool {
 }
 
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
-const json = (value: unknown): string => JSON.stringify(value);
+export const json = (value: unknown): string => JSON.stringify(value);
 
 function courseUrl(c: Pick<CourseRow, 'slug' | 'id'>): string {
   return `/courses/${c.slug || c.id}`;
@@ -117,8 +120,8 @@ function toCard(c: CourseRow): CourseCard {
   };
 }
 
-const str = (description: string) => ({ type: 'string', description }) as const;
-const obj = (properties: Record<string, unknown>, required: string[] = []): Anthropic.Tool['input_schema'] => ({
+export const str = (description: string) => ({ type: 'string', description }) as const;
+export const obj = (properties: Record<string, unknown>, required: string[] = []): Anthropic.Tool['input_schema'] => ({
   type: 'object',
   properties,
   required,
