@@ -151,14 +151,39 @@ export function talksAboutReview(reply: string): boolean {
   return TALKS_ABOUT_REVIEW.test(reply);
 }
 
+const SENT_TARGET = 'teacher|counsellor|counselor|faculty|team|ticket|request|doubt|question|number|details|enquiry';
+const CLAIMS_DONE = [
+  // "I've sent your doubt to a teacher", "I have passed your details to the team"
+  new RegExp(`\\bi(?:'ve|\\s+have)?\\s+(?:just\\s+|already\\s+)?(?:sent|passed(?:\\s+on)?|forwarded|raised|submitted|logged)\\b[^.\\n!?]{0,80}\\b(?:${SENT_TARGET})\\b`, 'i'),
+  // "your doubt has been sent"
+  new RegExp(`\\b(?:doubt|question|request|details|ticket)\\b[^.\\n!?]{0,40}\\b(?:has|have)\\s+(?:now\\s+)?been\\s+(?:sent|passed on|forwarded|raised|submitted|logged)\\b`, 'i'),
+  // "aapka doubt teacher ko bhej diya hai"
+  /\b(?:teacher|counsellor|counselor|faculty|team)\b[^.\n!?]{0,80}\bbhej\s*(?:diya|di|diye)\b|\bbhej\s*(?:diya|di|diye)\b[^.\n!?]{0,80}\b(?:teacher|counsellor|counselor|faculty|team)\b/i,
+  /\bticket\s+bana\s+(?:diya|di)\b/i,
+];
+
+/** Does the reply say that something was sent or passed on (past tense, as done)? "I can send it" and "shall I send it?" do not count. */
+export function claimsActionDone(reply: string): boolean {
+  return CLAIMS_DONE.some((re) => re.test(reply));
+}
+
 export interface ReplyProblem {
-  code: 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump' | 'mentions_review';
+  code: 'claims_action' | 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump' | 'mentions_review';
   /** Said to the model, so it can fix its own draft. */
   fixInstruction: string;
 }
 
-export function reviewReply(reply: string, toolResultTexts: string[], visitorText: string, opts: { hasVisuals?: boolean; cards?: ShownCard[] } = {}): ReplyProblem[] {
+export function reviewReply(reply: string, toolResultTexts: string[], visitorText: string, opts: { hasVisuals?: boolean; cards?: ShownCard[]; actionDone?: boolean } = {}): ReplyProblem[] {
   const problems: ReplyProblem[] = [];
+  // Saying a doubt or a request was sent, when no tool did it: the person would wait for an answer that will never come.
+  if (opts.actionDone === false && claimsActionDone(reply)) {
+    problems.push({
+      code: 'claims_action',
+      fixInstruction:
+        'Your draft says something was sent or passed on, but no tool did that in this conversation, so it has not happened. Never say it was done unless a tool confirmed it. ' +
+        'If the person asked for it, call the matching tool now (ask_teacher, ask_counsellor or capture_lead) and then tell them; otherwise say what you can do.',
+    });
+  }
   if (reply.trim().length === 0) {
     problems.push({ code: 'empty', fixInstruction: 'Your draft was empty. Write a short helpful reply to the visitor.' });
   } else if (isThinReply(reply, opts.hasVisuals ?? false)) {

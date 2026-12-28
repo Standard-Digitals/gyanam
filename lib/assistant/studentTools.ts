@@ -141,7 +141,7 @@ export function buildStudentTools(): AssistantTool[] {
       async run(args, ctx) {
         const result = await student(ctx).raiseRequest('doubt', { subject: String(args.subject), text: String(args.question) });
         if ('limited' in result) return { text: json({ sent: false, reason: 'They have sent several doubts today already. Ask them to try again tomorrow, or to wait for the replies they have.' }) };
-        return { text: json({ sent: true, ticket: result.ticketNumber, note: 'A teacher will reply in this chat. Do not say when.' }) };
+        return { text: json({ sent: true, ticket: result.ticketNumber, note: 'A teacher will reply in this chat. Do not say when.' }), record: `Sent the student's doubt to a teacher, ticket ${result.ticketNumber}.` };
       },
     },
     {
@@ -154,7 +154,7 @@ export function buildStudentTools(): AssistantTool[] {
       async run(args, ctx) {
         const result = await student(ctx).raiseRequest('counsellor', { subject: String(args.topic), text: String(args.message) });
         if ('limited' in result) return { text: json({ sent: false, reason: 'They have already asked the counsellors a few times today. Ask them to wait for the replies, or to try again tomorrow.' }) };
-        return { text: json({ sent: true, ticket: result.ticketNumber, note: 'A counsellor will reply in this chat. Do not say when.' }) };
+        return { text: json({ sent: true, ticket: result.ticketNumber, note: 'A counsellor will reply in this chat. Do not say when.' }), record: `Sent the student's request to the counsellors, ticket ${result.ticketNumber}.` };
       },
     },
   ];

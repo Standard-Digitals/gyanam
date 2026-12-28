@@ -108,6 +108,7 @@ export async function POST(req: NextRequest) {
           userText: text,
           assistantName: name,
           systemPrompt: studentSystemPrompt(name),
+          actionTools: ['ask_teacher', 'ask_counsellor'],
           extraContext: studentContextText({ firstName: firstName(user.name) }),
           tools,
           toolContext: { conversationId, data, student },

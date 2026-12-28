@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { HISTORY_MESSAGES, type TokenUsage } from '@/lib/assistant/config';
 import type { ChatTurn } from '@/lib/assistant/types';
+import { contentForModel } from '@/lib/assistant/history';
 
 /** Chat persistence. A conversation always belongs to one visitor id; anything else is treated as not found. */
 
@@ -38,9 +39,12 @@ export async function loadHistory(conversationId: string, limit = HISTORY_MESSAG
     where: { conversationId },
     orderBy: { createdAt: 'desc' },
     take: limit,
-    select: { role: true, content: true },
+    select: { role: true, content: true, toolCalls: true },
   });
-  return rows.reverse().map((r) => ({ role: r.role === 'assistant' ? 'assistant' : 'user', content: r.content }));
+  return rows.reverse().map((r): ChatTurn => {
+    const role = r.role === 'assistant' ? 'assistant' : 'user';
+    return { role, content: contentForModel(role, r.content, r.toolCalls) };
+  });
 }
 
 export async function saveUserMessage(conversationId: string, content: string): Promise<void> {

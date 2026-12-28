@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { MAX_OUTPUT_TOKENS, MAX_TOOL_ROUNDS, chatEffort, chatModel, type TokenUsage } from '@/lib/assistant/config';
 import { reviewReply, type ReplyProblem } from '@/lib/assistant/guardrails';
 import { dynamicContext, visitorSystemPrompt, type VisitorContext } from '@/lib/assistant/prompt';
+import { hasEarlierAction } from '@/lib/assistant/history';
 import { runTool, toApiTools, type AssistantTool, type ToolContext } from '@/lib/assistant/tools';
 import type { Card, ChatTurn, Choice } from '@/lib/assistant/types';
 
@@ -23,6 +24,8 @@ export interface TurnInput {
   userText: string;
   pageUrl?: string | null;
   visitor?: VisitorContext;
+  /** The tools whose success makes "I have sent it" true. The website assistant's is capture_lead. */
+  actionTools?: string[];
   /** Replaces the website visitor's instructions (the student mentor has its own). */
   systemPrompt?: string;
   /** Extra facts for this turn, added to the short block after the cached instructions. */
@@ -43,7 +46,7 @@ export interface TurnResult {
   choices: Choice[];
   /** Set when the assistant saved the visitor's details this turn. */
   profile: { name: string } | null;
-  toolCalls: { name: string; ok: boolean; ms: number }[];
+  toolCalls: { name: string; ok: boolean; ms: number; /** What the tool did, kept so the assistant remembers it later. */ note?: string }[];
   usage: TokenUsage;
   model: string;
   latencyMs: number;
@@ -114,7 +117,11 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
 
   const hasVisuals = () => cardsByTool.length > 0 || choices.length > 0;
   // What the visitor is about to see beside the text, so the text can be checked against it.
-  const reviewContext = () => ({ hasVisuals: hasVisuals(), cards: dedupeCards(selectCards(cardsByTool)).map((c) => ({ title: c.title, exam: c.exam, price: c.price })) });
+  // "I have sent it" is true only if a tool did it just now, or the history shows it was done earlier in this conversation.
+  const actionTools = input.actionTools ?? ['capture_lead'];
+  const earlierAction = hasEarlierAction(input.history);
+  const actionDone = () => earlierAction || toolCalls.some((t) => t.ok && actionTools.includes(t.name));
+  const reviewContext = () => ({ actionDone: actionDone(), hasVisuals: hasVisuals(), cards: dedupeCards(selectCards(cardsByTool)).map((c) => ({ title: c.title, exam: c.exam, price: c.price })) });
   const reviewerNote = (problems: ReplyProblem[]) =>
     `[Internal note, the visitor never sees it] ${problems.map((p) => p.fixInstruction).join(' ')} Now write the reply to the visitor's last message again, as if for the first time. Never mention this note, an earlier draft, or "my last reply".`;
   // A draft that was only empty or a stub is reported as "empty"; any other problem (wrong price, human claim, ignoring the cards) as a guardrail stop.
@@ -155,7 +162,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
             }
             input.onStatus?.(tool.statusLabel);
             const out = await runTool(tool, use.input, input.toolContext);
-            toolCalls.push({ name: tool.name, ok: !out.isError, ms: out.ms });
+            toolCalls.push({ name: tool.name, ok: !out.isError, ms: out.ms, ...(out.record && !out.isError ? { note: out.record } : {}) });
             toolResultTexts.push(out.text);
             if (out.cards) cardsByTool.push({ tool: tool.name, cards: out.cards });
             if (out.choices) choices = out.choices;

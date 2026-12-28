@@ -110,6 +110,9 @@ export function prismaStudentData(userId: string): StudentData {
     },
 
     async raiseRequest(kind, { subject, text }): Promise<DoubtResult> {
+      // The same words sent again within the hour (a repeated tap, or the assistant trying twice) are the ticket already made.
+      const same = await prisma.supportTicket.findFirst({ where: { userId, category: REQUEST_CATEGORY[kind], description: text, createdAt: { gt: new Date(Date.now() - 60 * 60 * 1000) } }, select: { ticketNumber: true } });
+      if (same) return { ticketNumber: same.ticketNumber };
       const sentToday = await prisma.supportTicket.count({ where: { userId, category: REQUEST_CATEGORY[kind], createdAt: { gt: new Date(Date.now() - DAY_MS) } } });
       if (sentToday >= REQUESTS_PER_DAY[kind]) return { limited: true };
       const u = await user();

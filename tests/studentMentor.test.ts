@@ -154,6 +154,7 @@ function turn(api: MessagesApi, over: Partial<TurnInput> = {}, student = fakeStu
     userText: 'how am I doing?',
     assistantName: 'Gyanmitra',
     systemPrompt: studentSystemPrompt('Gyanmitra'),
+    actionTools: ['ask_teacher', 'ask_counsellor'],
     extraContext: studentContextText({ firstName: 'Rahul' }),
     tools: [...buildStudentTools(), ...buildTools().filter((t) => t.name === 'search_faq')],
     toolContext: { conversationId: 'c1', data: fakeData(), student },

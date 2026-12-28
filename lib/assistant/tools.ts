@@ -65,6 +65,8 @@ export interface ToolOutput {
   choices?: Choice[];
   /** Set when the visitor's details were saved, so the widget can stop asking for them. */
   profile?: { name: string };
+  /** What this tool did, in one line, kept with the reply so the assistant remembers it did it (a ticket sent, a request saved). */
+  record?: string;
   isError?: boolean;
 }
 
@@ -411,6 +413,7 @@ export function buildTools(): AssistantTool[] {
         return {
           text: json({ saved: true, reference: result.refId, alreadyHadYourRequest: result.duplicate, note: 'Tell them the team will call back; do not promise a time.' }),
           profile: { name: name.slice(0, 80) },
+          record: `Saved the visitor's callback request, reference ${result.refId}.`,
         };
       },
     },
