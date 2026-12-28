@@ -66,7 +66,7 @@ test('tool round trip: the model asks, we look it up, it answers with the real p
   const { api, calls } = scripted([
     reply([text('Let me check.'), toolUse('t1', 'search_courses', { exam: 'SSC CGL' })], 'tool_use'),
     reply([toolUse('t2', 'show_courses', { slugs: ['ssc-cgl-2026'] })], 'tool_use'),
-    reply([text('The SSC CGL Masterclass is ₹4,999 right now (it was ₹9,999).')]),
+    reply([text('The SSC CGL Masterclass is ₹4,999 right now.')]),
   ]);
   const r = await runAssistantTurn(input(api, { onStatus: (s) => statuses.push(s) }));
   assert.match(r.reply, /₹4,999/);
@@ -337,12 +337,12 @@ test('a model that ran out of room while thinking (no text, max_tokens) is asked
   assert.equal(r.rejected[0].stopReason, 'max_tokens');
 });
 
-test('a good single-course answer with the old price and the saving is NOT mistaken for a catalogue', async () => {
+test('a good single-course answer with the old price and the saving (when the visitor asked about the discount) is NOT mistaken for a catalogue', async () => {
   const { api } = scripted([
     reply([toolUse('a', 'search_courses', { exam: 'SSC CGL' })], 'tool_use'),
     reply([text('The SSC CGL 2026 Masterclass is ₹4,999 now, down from ₹9,999, so you save ₹5,000. It runs for 9 months.')]),
   ]);
-  const r = await runAssistantTurn(input(api, { userText: 'what is the fee for ssc cgl' }));
+  const r = await runAssistantTurn(input(api, { userText: 'what is the fee for ssc cgl, and is there any discount?' }));
   assert.equal(r.fallbackReason, null);
   assert.deepEqual(r.rejected, []);
 });

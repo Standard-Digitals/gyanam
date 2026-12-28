@@ -167,8 +167,17 @@ export function claimsActionDone(reply: string): boolean {
   return CLAIMS_DONE.some((re) => re.test(reply));
 }
 
+// The earlier price and the saving are on the course card (crossed out). The text quotes the current price, and goes into the
+// earlier price or the saving only when the visitor asks about a discount, an offer or what they save.
+const MENTIONS_EARLIER_PRICE = /\bdown from\b|\bwas\s*(?:₹|rs\.?)\s*\d|\byou save\b|\bsaves? you\b|(?:₹|rs\.?)\s*[\d,]+\s*off\b|\blisting shows\b[^.\n]{0,40}\boff\b|\b(?:earlier|before|originally)\s*(?:₹|rs\.?)\s*\d|\bsaving of\b/i;
+const ASKED_ABOUT_DISCOUNT = /\b(?:discount|offers?|save|saving|savings|off|cheap|cheaper|cheapest|sasta|sasti|kam|rebate|concession|deal|coupon|scholarship|emi)\b/i;
+
+export function volunteersDiscount(reply: string, visitorText: string): boolean {
+  return MENTIONS_EARLIER_PRICE.test(reply) && !ASKED_ABOUT_DISCOUNT.test(visitorText);
+}
+
 export interface ReplyProblem {
-  code: 'claims_action' | 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump' | 'mentions_review';
+  code: 'volunteers_discount' | 'claims_action' | 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump' | 'mentions_review';
   /** Said to the model, so it can fix its own draft. */
   fixInstruction: string;
 }
@@ -220,6 +229,12 @@ export function reviewReply(reply: string, toolResultTexts: string[], visitorTex
       fixInstruction:
         'Your draft lists several courses with their prices, which the visitor did not ask for. Answer what they asked in a few plain sentences, recommend at most one or two courses, and let the buttons offer the rest. ' +
         'If they asked about something we do not have, say so first and keep the other courses out of the text.',
+    });
+  }
+  if (volunteersDiscount(reply, visitorText)) {
+    problems.push({
+      code: 'volunteers_discount',
+      fixInstruction: 'Your draft mentions the earlier price or how much they save, which the visitor did not ask about. The course card already shows it crossed out. Quote only the current price.',
     });
   }
   const grounding = checkPriceGrounding(reply, toolResultTexts, visitorText);
