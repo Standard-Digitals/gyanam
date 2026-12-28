@@ -14,7 +14,8 @@
     "mail:test": "tsx scripts/mail-test.ts",
     "test:courses": "node --import tsx --test tests/courseFilters.test.ts",
     "test": "node --import tsx --test tests/*.test.ts",
-    "assistant:eval": "tsx scripts/assistant-eval.ts"
+    "assistant:eval": "tsx scripts/assistant-eval.ts",
+    "student:eval": "tsx scripts/student-eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
