@@ -45,12 +45,16 @@ export interface AssistantData {
   saveLead(input: LeadInput): Promise<{ refId: string; duplicate: boolean; offer?: { code: string; percent: number; validUntil?: string | null } | null }>;
   contact(): Promise<SiteContact>;
   paymentsLive(): boolean;
+  /** Adds a line to the lead this visitor already left, so the team knows what else they asked for. False if there is none. */
+  noteForVisitorLead?(visitorId: string, note: string): Promise<boolean>;
 }
 
 export interface ToolContext {
   conversationId: string;
   /** The cookie id of the visitor, so details they hand over are remembered against them. */
   visitorId?: string | null;
+  /** The visitor has already left their details, so no contact form is shown to them. */
+  hasLead?: boolean;
   data: AssistantData;
   /** The signed-in student's own data, when the chat is the student mentor. Fixed by the server from their login. */
   student?: StudentData;
@@ -227,10 +231,24 @@ export function buildTools(): AssistantTool[] {
         'Show the visitor a short form for their name and number, for when they ask about an exam or course we do not offer. Use it together with a reply that says plainly we do not have it. The form appears right after your reply, so the team can reach them; do not ask for their number yourself. Your closing question and buttons are shown only after they have filled the form in or skipped it.',
       inputSchema: obj({ exam: str('The exam or course they asked for, as they said it, for example "Railway".') }, ['exam']),
       schema: z.object({ exam: z.string().trim().min(2).max(60) }),
-      async run(args) {
+      async run(args, ctx) {
+        const exam = String(args.exam).slice(0, 60);
+        if (ctx.hasLead) {
+          // They have already left their details, so there is no form. If we can, tell the team on their lead what else they asked for.
+          const noted = ctx.visitorId && ctx.data.noteForVisitorLead ? await ctx.data.noteForVisitorLead(ctx.visitorId, `Also asked about ${exam}, which we do not offer yet.`).catch(() => false) : false;
+          return {
+            text: json({
+              shown: false,
+              reason: 'They have already left their details, so no form is shown.',
+              note: noted
+                ? 'The team has their details and now knows they also asked about this. Say we do not have it and that the team already has their details; do not mention a form. Then ask your usual closing question and offer the exams we do cover as buttons.'
+                : 'Say we do not have it. Do not mention a form, and do not promise that anyone will follow up about it. Then ask your usual closing question and offer the exams we do cover as buttons.',
+            }),
+          };
+        }
         return {
           text: json({ shown: true, note: 'The form is shown after your reply. Now ask your usual closing question and offer the exams we do cover as buttons; they appear after the form.' }),
-          form: { variant: 'unavailable', exam: String(args.exam).slice(0, 60) },
+          form: { variant: 'unavailable', exam },
         };
       },
     },

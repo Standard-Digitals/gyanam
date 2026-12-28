@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
           visitor: known ? { firstName: firstName(known.name), returning: known.returning, hasLead: known.hasLead } : undefined,
           assistantName: name,
           tools,
-          toolContext: { conversationId, visitorId, data },
+          toolContext: { conversationId, visitorId, hasLead: known?.hasLead ?? false, data },
           api: getAnthropic().messages,
           onStatus: (label) => send({ type: 'status', label }),
         });

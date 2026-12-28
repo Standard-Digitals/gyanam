@@ -145,6 +145,16 @@ export function prismaAssistantData(): AssistantData {
       if (routed) await notifyLeadAssigned(routed.counsellor, alert, refId);
       return { refId, duplicate: false, offer: offer ? { code: offer.code, percent: offer.percent, validUntil: offer.validUntil.toISOString() } : null };
     },
+    async noteForVisitorLead(visitorId, note) {
+      const profile = await prisma.visitorProfile.findUnique({ where: { visitorId }, select: { leadId: true } });
+      if (!profile?.leadId) return false;
+      const lead = await prisma.lead.findUnique({ where: { id: profile.leadId }, select: { message: true } });
+      if (!lead) return false;
+      if (!lead.message?.includes(note)) {
+        await prisma.lead.update({ where: { id: profile.leadId }, data: { message: `${lead.message ?? ''}\n[Follow-up] ${note}`.trim() } });
+      }
+      return true;
+    },
     contact: getSiteContact,
     paymentsLive: isRazorpayConfigured,
   };

@@ -21,6 +21,29 @@ test('show_contact_form hands the widget the exam, and tells the model what come
   assert.equal((await runTool(tool, { exam: 'x'.repeat(200) }, { conversationId: 'c', data: fakeData() })).isError, true);
 });
 
+test('a visitor who has already left their details gets no form, and the assistant is told not to mention one', async () => {
+  const tool = buildTools().find((t) => t.name === 'show_contact_form')!;
+  const notes: string[] = [];
+  const data = fakeData({ noteForVisitorLead: async (_v, note) => (notes.push(note), true) });
+  const out = await runTool(tool, { exam: 'Railway' }, { conversationId: 'c', visitorId: 'v1', hasLead: true, data });
+  assert.equal(out.form, undefined, 'nothing for the widget to show');
+  const body = JSON.parse(out.text);
+  assert.equal(body.shown, false);
+  assert.match(body.note, /already has their details/);
+  assert.match(body.note, /do not mention a form/);
+  assert.deepEqual(notes, ['Also asked about Railway, which we do not offer yet.'], 'the team is told on their lead');
+});
+
+test('and if the note cannot be added, the assistant must not promise a follow-up', async () => {
+  const tool = buildTools().find((t) => t.name === 'show_contact_form')!;
+  const failing = await runTool(tool, { exam: 'Railway' }, { conversationId: 'c', visitorId: 'v1', hasLead: true, data: fakeData({ noteForVisitorLead: async () => { throw new Error('db down'); } }) });
+  assert.match(JSON.parse(failing.text).note, /do not promise that anyone will follow up/);
+  const unsupported = await runTool(tool, { exam: 'Railway' }, { conversationId: 'c', visitorId: 'v1', hasLead: true, data: fakeData() });
+  assert.match(JSON.parse(unsupported.text).note, /do not promise that anyone will follow up/);
+  const noLead = await runTool(tool, { exam: 'Railway' }, { conversationId: 'c', visitorId: 'v1', hasLead: true, data: fakeData({ noteForVisitorLead: async () => false }) });
+  assert.match(JSON.parse(noLead.text).note, /do not promise that anyone will follow up/);
+});
+
 test('the order the visitor sees: the answer, then the form, and only then the question and the buttons', () => {
   const events = buildReplyEvents({
     text: "We don't have a Railway batch at the moment. The team can call you back when one is available.\n\nWould you like to look at one of those instead?",
@@ -87,6 +110,7 @@ test('the prompt tells the assistant to use the form, and not to ask for the num
   assert.match(p, /show_contact_form/);
   assert.match(p, /do not ask for their number yourself/);
   assert.match(p, /only after they have filled the form in or skipped it/);
+  assert.match(p, /If the tool says no form is shown/);
 });
 
 test('the form has its own words, and the thank-you names the exam', () => {
