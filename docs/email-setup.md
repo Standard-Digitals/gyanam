@@ -78,6 +78,23 @@ lapse within 24 hours. A day with nothing to report sends nothing, and it is sen
 
 A 5% code taken in the chat is honoured for 48 hours (`ASSISTANT_OFFER_VALID_HOURS`).
 
+## Follow-up emails to leads
+
+A lead that agreed to email gets a short series: 24 hours, 48 hours, 5, 10, 15, 30 and 45 days, 3 months and 6 months after it
+came in. It stops when the lead is converted or closed, has joined a course (an enrolled account with the same phone or email),
+or presses Unsubscribe (every email has the link). Emails go out between 9 am and 8 pm India time, one step per lead at a time.
+
+1. It is off until you set `LEAD_FOLLOWUPS_ENABLED=1` in `.env`.
+2. To see who would get what without sending anything:
+   `curl -s -H "Authorization: Bearer $SECRET" "http://127.0.0.1:3000/api/cron/lead-followups?dryRun=1"`
+3. Add an hourly line to the crontab, next to the others:
+
+```
+0 * * * * curl -s -H "Authorization: Bearer YOUR_CRON_SECRET" http://127.0.0.1:3000/api/cron/lead-followups > /dev/null
+```
+
+The wording of each email is in `leadFollowUp()` in `lib/mail/templates.ts`. A run queues at most 100 emails.
+
 ## Looking at what happened
 
 ```sql

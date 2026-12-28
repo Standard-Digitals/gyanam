@@ -222,6 +222,104 @@ export function adminLeadsDigest(d: DigestData, siteUrl: string): RenderedMail {
   };
 }
 
+// ---------------------------------------------------------------- follow-up emails to leads (only to those who agreed to email)
+
+export interface FollowUpData {
+  /** Which step of the series: 24h, 48h, 5d, 10d, 15d, 30d, 45d, 3m, 6m. */
+  stepId: string;
+  firstName: string | null;
+  academyName: string;
+  phone: string;
+  siteUrl: string;
+  courseTitle: string | null;
+  courseSlug: string | null;
+  exam: string | null;
+  counsellorName: string | null;
+  /** Only a code that is still valid. */
+  offer: { percent: number; code: string; validUntil: Date | null } | null;
+  unsubscribeUrl: string;
+}
+
+/** Plain text with web addresses turned into links. The text is escaped first, so nothing a person typed can become markup. */
+function linkify(text: string): string {
+  return esc(text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#C12223;">$1</a>');
+}
+
+export function leadFollowUp(d: FollowUpData): RenderedMail {
+  const topic = d.courseTitle ?? d.exam ?? 'our courses';
+  const exam = d.exam ?? 'your exam';
+  const courseUrl = d.courseSlug ? `${d.siteUrl}/courses/${d.courseSlug}` : `${d.siteUrl}/courses`;
+  const who = d.counsellorName ? `Your counsellor, ${d.counsellorName}, has your details and will be in touch.` : 'Our team has your details and will be in touch.';
+  const offer = d.offer
+    ? `Your ${d.offer.percent}% special code ${d.offer.code} ${d.offer.validUntil ? `is valid until ${formatIst(d.offer.validUntil)}` : 'is still valid'}. Tell your counsellor when you enrol and they will apply it.`
+    : null;
+  const quiz = `${d.siteUrl}/daily-quiz`;
+  const affairs = `${d.siteUrl}/current-affairs`;
+
+  const BODIES: Record<string, { subject: string; paragraphs: (string | null)[] }> = {
+    '24h': {
+      subject: `Thanks for your interest in ${topic}`,
+      paragraphs: [`Thank you for asking about ${topic}. ${who}`, offer, `You can see the full details of the course here: ${courseUrl}`, 'If you have a question, just reply to this email.'],
+    },
+    '48h': {
+      subject: `Any questions about ${topic}?`,
+      paragraphs: [
+        'Before joining, most students ask the same things: how the classes run, what the fee includes, when the batch starts and how to join. All of it is on the course page:',
+        courseUrl,
+        'If you would rather talk it through, reply to this email with a good time to call you.',
+        offer,
+      ],
+    },
+    '5d': {
+      subject: `What you get with ${topic}`,
+      paragraphs: [
+        'Choosing a course is a big decision, so take your time. These are the things worth looking at: the syllabus and what is included, the faculty, the batch start date and the fee. You will find them all here:',
+        courseUrl,
+        'We are glad to go through any of it with you. Just reply to this email.',
+      ],
+    },
+    '10d': {
+      subject: 'Free practice while you decide',
+      paragraphs: [`While you decide, there is no need to stop preparing. Our daily quiz and current affairs are free for everyone:`, quiz, affairs, 'And if a call would help, reply to this email.'],
+    },
+    '15d': {
+      subject: `How is your ${exam} preparation going?`,
+      paragraphs: [`How is your ${exam} preparation going? If you tell us where you are stuck, whether it is a subject, a routine or which course to pick, we will point you in the right direction.`, 'Just reply to this email.'],
+    },
+    '30d': {
+      subject: `A month since you asked about ${topic}`,
+      paragraphs: [`It has been a month since you asked about ${topic}. If you are still deciding, the course page has the latest details, including the batch dates:`, courseUrl, 'If your plans have changed, that is perfectly all right.'],
+    },
+    '45d': {
+      subject: `Still thinking about ${topic}?`,
+      paragraphs: [`Still preparing for ${exam}? A short call with a counsellor can save you time in choosing the right course. Reply with a time that suits you, or call us on ${d.phone}.`],
+    },
+    '3m': {
+      subject: `Checking in on your ${exam} preparation`,
+      paragraphs: [
+        `Exams come round quickly. If you are still preparing for ${exam}, we are happy to help you plan the months ahead.`,
+        `The daily quiz and current affairs are free anytime: ${quiz} and ${affairs}`,
+        `Our courses: ${courseUrl}`,
+      ],
+    },
+    '6m': {
+      subject: `A last note from ${d.academyName}`,
+      paragraphs: [
+        `This is our last email about your enquiry. If you are still preparing for ${exam}, you are always welcome back: ${d.siteUrl}/courses, or call us on ${d.phone}.`,
+        'We will not email you about this enquiry again. We wish you the very best.',
+      ],
+    },
+  };
+
+  const body = BODIES[d.stepId] ?? BODIES['24h'];
+  const paragraphs = body.paragraphs.filter((p): p is string => p !== null);
+  const hello = `Hello ${d.firstName ?? 'there'},`;
+  const reason = `You are getting this because you asked ${d.academyName} to contact you and agreed to email.`;
+  const html = `<p>${esc(hello)}</p>${paragraphs.map((p) => `<p>${linkify(p)}</p>`).join('')}<p style="font-size:12px;color:#667085;">${esc(reason)} <a href="${esc(d.unsubscribeUrl)}" style="color:#667085;">Unsubscribe</a> and we will stop.</p>`;
+  const text = `${hello}\n\n${paragraphs.join('\n\n')}\n\n${reason}\nUnsubscribe: ${d.unsubscribeUrl}`;
+  return { subject: oneLine(body.subject, 120), html: shell(d.academyName, html, STUDENT_FOOTER), text };
+}
+
 export function testMail(): RenderedMail {
   return {
     subject: 'GYANAM test email',

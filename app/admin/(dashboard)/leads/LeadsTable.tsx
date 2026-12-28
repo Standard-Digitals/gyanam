@@ -30,6 +30,8 @@ interface Lead {
   offerExpiresAt: string | null;
   /** The course the visitor was looking at in the chat. */
   courseTitle: string | null;
+  /** The lead unsubscribed from the follow-up emails. */
+  emailOptOut: boolean;
   createdAt: string;
 }
 
@@ -224,6 +226,7 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
                 <td className="px-3 py-3 font-semibold text-[#1F1A1C]">
                   {lead.fullName}
                   {(lead.courseTitle || lead.targetExam) && <span className="block text-[11px] font-normal text-[#888888]">{lead.courseTitle ?? lead.targetExam}</span>}
+                  {lead.emailOptOut && <span className="block whitespace-nowrap text-[10.5px] font-normal text-[#888888]">unsubscribed from emails</span>}
                   {lead.offerCode && (
                     <span className={`block whitespace-nowrap text-[11px] font-bold ${offerExpired(lead.offerExpiresAt) ? 'text-[#B7A9A9] line-through' : 'text-[#C12223]'}`}>
                       {lead.offerPercent}% off · {lead.offerCode}

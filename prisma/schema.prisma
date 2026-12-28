@@ -84,6 +84,7 @@ model Lead {
   offerExpiresAt DateTime? // a claimed code is honoured until then (48 hours)
   courseSlug     String? // the course the visitor was looking at in the chat
   courseTitle    String?
+  emailOptOutAt  DateTime? // the lead pressed Unsubscribe in a follow-up email: no more follow-up emails
   createdAt  DateTime   @default(now())
 
   @@index([createdAt])
