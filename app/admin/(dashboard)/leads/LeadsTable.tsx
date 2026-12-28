@@ -1,6 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, MessageCircle, Phone } from 'lucide-react';
+import { canContact, telLink, whatsappLink, whatsappMessage } from '@/lib/leadContact';
 import FilterPopover from '../_components/FilterPopover';
 import FilterSelect from '../_components/FilterSelect';
 import DateRangeFields from '../_components/DateRangeFields';
@@ -47,10 +48,48 @@ const STATUS_DOTS: Record<string, string> = {
   CLOSED: 'bg-[#B7A9A9]',
 };
 
+/** Call and WhatsApp for one lead. A channel the lead did not agree to is shown switched off, with the reason on hover. */
+function ContactButtons({ lead, counsellor }: { lead: Lead; counsellor: string | null }) {
+  const tel = telLink(lead.phone);
+  const wa = whatsappLink(lead.phone, whatsappMessage(lead, counsellor));
+  if (!tel || !wa) return null; // not a mobile number we can dial
+  const base = 'inline-flex h-6 w-6 items-center justify-center rounded-full border transition';
+  const on = `${base} border-[#F3DCDD] bg-white text-[#C12223] hover:bg-[#FDEAE9]`;
+  const off = `${base} cursor-not-allowed border-[#EEE] bg-[#F7F4F4] text-[#C9BFC0]`;
+  return (
+    <span className="mt-1 flex gap-1.5">
+      {canContact(lead.consentChannels, 'call') ? (
+        <a href={tel} className={on} aria-label={`Call ${lead.fullName}`} title="Call">
+          <Phone size={12} strokeWidth={2.25} />
+        </a>
+      ) : (
+        <span className={off} aria-disabled="true" title="They did not agree to calls">
+          <Phone size={12} strokeWidth={2.25} />
+        </span>
+      )}
+      {canContact(lead.consentChannels, 'whatsapp') ? (
+        <a href={wa} target="_blank" rel="noopener noreferrer" className={on} aria-label={`WhatsApp ${lead.fullName}`} title="WhatsApp (the message can be edited before sending)">
+          <MessageCircle size={12} strokeWidth={2.25} />
+        </a>
+      ) : (
+        <span className={off} aria-disabled="true" title="They did not agree to WhatsApp">
+          <MessageCircle size={12} strokeWidth={2.25} />
+        </span>
+      )}
+    </span>
+  );
+}
+
 const today = () => new Date().toISOString().slice(0, 10);
 const isOpen = (l: Lead) => l.status === 'NEW' || l.status === 'CONTACTED';
 /** A follow-up that is today or overdue on a lead that is still open. */
 const isDue = (l: Lead) => isOpen(l) && l.nextFollowUpAt !== null && l.nextFollowUpAt <= today();
+
+/** The assigned counsellor's name for the WhatsApp greeting, or nothing if all we have is an email address. */
+function counsellorName(assignedTo: string | null, admins: AdminOption[]): string | null {
+  const label = assignedTo ? admins.find((a) => a.value === assignedTo)?.label : null;
+  return label && !label.includes('@') ? label : null;
+}
 
 export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lead[]; admins: AdminOption[] }) {
   const [leads, setLeads] = useState(initialLeads);
@@ -182,6 +221,7 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
                 <td className="px-3 py-3 text-[#555555]" title={lead.consentChannels.length ? `Agreed to be contacted by: ${lead.consentChannels.join(', ')}` : undefined}>
                   {lead.phone}
                   {lead.email && <span className="block text-[11px] text-[#888888]">{lead.email}</span>}
+                  <ContactButtons lead={lead} counsellor={counsellorName(lead.assignedTo, admins)} />
                 </td>
                 <td className="px-3 py-3 text-[#555555] text-xs max-w-[100px] truncate" title={lead.message || ''}>{lead.message || '—'}</td>
                 <td className="px-3 py-3 text-[#555555] text-xs">
