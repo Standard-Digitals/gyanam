@@ -82,6 +82,8 @@ model Lead {
   offerCode      String? // the special-offer code the chat promised this lead, if they took it in time
   offerPercent   Int?
   offerExpiresAt DateTime? // a claimed code is honoured until then (48 hours)
+  courseSlug     String? // the course the visitor was looking at in the chat
+  courseTitle    String?
   createdAt  DateTime   @default(now())
 
   @@index([createdAt])
@@ -95,6 +97,7 @@ model Course {
   category          String[]
   targetExam        String
   badge             String?
+  counsellor        String? // the admin (email) who looks after this course; new leads for it are assigned to them
   rating            Float
   reviewsCount      Int
   studentsEnrolled  Int
@@ -565,6 +568,7 @@ model AssistantConversation {
   mode         String   @default("visitor") // 'visitor' | 'student'
   pageUrl      String? // the page the chat was started on
   messageCount Int      @default(0)
+  lastCourseSlug String? // the course card the visitor was last shown, so a lead left later is tied to it
   createdAt    DateTime @default(now())
   lastActiveAt DateTime @default(now())
 

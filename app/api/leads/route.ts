@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { notifyNewLead } from '@/lib/mail/notify';
+import { notifyLeadAssigned, notifyNewLead } from '@/lib/mail/notify';
+import { counsellorFor } from '@/lib/leadRouting';
 
 const bodySchema = z.object({
   fullName: z.string().min(1, 'Name is required'),
@@ -21,12 +22,15 @@ export async function POST(req: NextRequest) {
   }
   const { email, ...rest } = parsed.data;
 
+  // The counsellor who looks after the course for the exam they named, if exactly one does.
+  const routed = await counsellorFor({ exam: rest.targetExam });
   const lead = await prisma.lead.create({
-    data: { ...rest, email: email || undefined },
+    data: { ...rest, email: email || undefined, assignedTo: routed?.counsellor },
   });
 
   const refId = `GYN-${lead.id.slice(-6).toUpperCase()}`;
   await notifyNewLead(lead, refId); // never throws, never waits for the mail server
+  if (routed) await notifyLeadAssigned(routed.counsellor, lead, refId);
 
   return NextResponse.json({ success: true, refId });
 }

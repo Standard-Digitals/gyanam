@@ -4,7 +4,8 @@ import { getSiteContact } from '@/lib/data/siteSettings';
 import type { AssistantData, MentorRow } from '@/lib/assistant/tools';
 import { cleanConsent, leadMessage } from '@/lib/assistant/leads';
 import { rememberVisitor } from '@/lib/assistant/profile';
-import { notifyNewLead } from '@/lib/mail/notify';
+import { notifyLeadAssigned, notifyNewLead } from '@/lib/mail/notify';
+import { counsellorFor } from '@/lib/leadRouting';
 import { claimOffer } from '@/lib/assistant/offers';
 import { offerNote } from '@/lib/assistant/offer';
 import { mergeFaqs, type CourseRow, type FaqRow, type ResourceRow } from '@/lib/assistant/search';
@@ -86,13 +87,20 @@ export function prismaAssistantData(): AssistantData {
         if (input.visitorId) await rememberVisitor(input.visitorId, { name: existing.fullName, phone: existing.phone, leadId: existing.id }).catch(() => undefined);
         return { refId: leadRef(existing.id), duplicate: true, offer: existing.offerCode && existing.offerPercent ? { code: existing.offerCode, percent: existing.offerPercent, validUntil: existing.offerExpiresAt?.toISOString() ?? null } : null };
       }
-      const message = leadMessage(input);
+      // The course they were last shown in the chat says what they are interested in, and who looks after it.
+      const convo = input.conversationId ? await prisma.assistantConversation.findUnique({ where: { id: input.conversationId }, select: { lastCourseSlug: true } }).catch(() => null) : null;
+      const course = convo?.lastCourseSlug ? await prisma.course.findUnique({ where: { slug: convo.lastCourseSlug }, select: { slug: true, title: true, targetExam: true } }).catch(() => null) : null;
+      const routed = await counsellorFor({ courseSlug: course?.slug, exam: input.targetExam });
+      const message = leadMessage(input, course?.title ?? null);
       const lead = await prisma.lead.create({
         data: {
           fullName: input.fullName,
           phone: input.phone,
           email: input.email ?? undefined,
-          targetExam: input.targetExam ?? undefined,
+          targetExam: input.targetExam ?? course?.targetExam ?? undefined,
+          courseSlug: course?.slug,
+          courseTitle: course?.title,
+          assignedTo: routed?.counsellor,
           message,
           source: 'AI_ASSISTANT',
           conversationId: input.conversationId ?? undefined,
@@ -120,6 +128,7 @@ export function prismaAssistantData(): AssistantData {
       // Neither of these may fail the visitor's request: the lead is already saved.
       if (input.visitorId) await rememberVisitor(input.visitorId, { name: lead.fullName, phone: lead.phone, leadId: lead.id }).catch((e) => console.error(`[assistant] could not remember visitor: ${e instanceof Error ? e.message : e}`));
       await notifyNewLead({ id: lead.id, fullName: lead.fullName, phone: lead.phone, email: lead.email, targetExam: lead.targetExam, message: finalMessage, source: 'AI_ASSISTANT' }, refId);
+      if (routed) await notifyLeadAssigned(routed.counsellor, { id: lead.id, fullName: lead.fullName, phone: lead.phone, email: lead.email, targetExam: lead.targetExam, message: finalMessage, source: 'AI_ASSISTANT' }, refId);
       return { refId, duplicate: false, offer: offer ? { code: offer.code, percent: offer.percent, validUntil: offer.validUntil.toISOString() } : null };
     },
     contact: getSiteContact,

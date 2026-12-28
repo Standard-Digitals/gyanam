@@ -25,8 +25,8 @@ const TRIGGER_TEXT: Record<CaptureTrigger, string> = {
 };
 
 /** The one-line note an admin sees on the lead: how it came in, and anything the visitor said they want. */
-export function leadMessage(input: Pick<LeadCaptureInput, 'trigger' | 'note'>): string {
-  const how = `Website chat: ${TRIGGER_TEXT[input.trigger]}.`;
+export function leadMessage(input: Pick<LeadCaptureInput, 'trigger' | 'note'>, interestedIn: string | null = null): string {
+  const how = `Website chat: ${TRIGGER_TEXT[input.trigger]}.${interestedIn ? ` Interested in: ${interestedIn}.` : ''}`;
   return input.note ? `${how} ${input.note}` : how;
 }
 

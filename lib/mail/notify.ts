@@ -48,6 +48,16 @@ export function notifyNewLead(lead: { id: string; fullName: string; phone: strin
   });
 }
 
+/** The counsellor a new lead was assigned to (by course) gets their own email. Someone who already gets every alert is not emailed twice. */
+export function notifyLeadAssigned(to: string, lead: { id: string; fullName: string; phone: string; email?: string | null; targetExam?: string | null; mode?: string | null; center?: string | null; message?: string | null; source: string }, refId: string): Promise<void> {
+  return safely('lead assigned', async () => {
+    const cfg = loadMailConfig();
+    if (cfg.adminTo.includes(to.toLowerCase())) return;
+    const mail = T.adminNewLead({ ...lead, refId }, cfg.siteUrl);
+    await mailQueue.enqueue({ template: 'lead_assigned', to, mail: { ...mail, subject: `Assigned to you: ${mail.subject.replace(/^New lead: /, '')}` }, dedupeKey: `lead_assigned:${lead.id}:${to.toLowerCase()}`, admin: true });
+  });
+}
+
 export function notifyNewTicket(t: { id: string; ticketNumber: string; studentName: string; phone: string; email?: string | null; category: string; urgency: string; description: string }): Promise<void> {
   return safely('new ticket', async () => {
     const cfg = loadMailConfig();

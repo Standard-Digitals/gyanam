@@ -27,6 +27,8 @@ interface Lead {
   offerPercent: number | null;
   /** When the code stops being honoured; null for a code taken before codes had a deadline. */
   offerExpiresAt: string | null;
+  /** The course the visitor was looking at in the chat. */
+  courseTitle: string | null;
   createdAt: string;
 }
 
@@ -140,8 +142,8 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
   const handleExport = () => {
     downloadCsv(
       'leads.csv',
-      ['Name', 'Phone', 'Email', 'Exam', 'Notes', 'Source', 'Status', 'Assigned to', 'Next follow-up', 'Agreed to contact by', 'Offer code', 'Offer valid till', 'Date'],
-      filteredLeads.map((l) => [l.fullName, l.phone, l.email ?? '', l.targetExam ?? '', l.message ?? '', l.source, l.status, l.assignedTo ?? '', l.nextFollowUpAt ?? '', l.consentChannels.join(' '), l.offerCode ?? '', l.offerExpiresAt ?? '', new Date(l.createdAt).toLocaleDateString()])
+      ['Name', 'Phone', 'Email', 'Exam', 'Notes', 'Source', 'Status', 'Assigned to', 'Next follow-up', 'Agreed to contact by', 'Offer code', 'Offer valid till', 'Course', 'Date'],
+      filteredLeads.map((l) => [l.fullName, l.phone, l.email ?? '', l.targetExam ?? '', l.message ?? '', l.source, l.status, l.assignedTo ?? '', l.nextFollowUpAt ?? '', l.consentChannels.join(' '), l.offerCode ?? '', l.offerExpiresAt ?? '', l.courseTitle ?? '', new Date(l.createdAt).toLocaleDateString()])
     );
   };
 
@@ -219,7 +221,7 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
               <tr key={lead.id} className="border-b border-[#F3DCDD] last:border-0 hover:bg-[#FFF9F9] transition-colors">
                 <td className="px-3 py-3 font-semibold text-[#1F1A1C]">
                   {lead.fullName}
-                  {lead.targetExam && <span className="block text-[11px] font-normal text-[#888888]">{lead.targetExam}</span>}
+                  {(lead.courseTitle || lead.targetExam) && <span className="block text-[11px] font-normal text-[#888888]">{lead.courseTitle ?? lead.targetExam}</span>}
                   {lead.offerCode && (
                     <span className={`block whitespace-nowrap text-[11px] font-bold ${offerExpired(lead.offerExpiresAt) ? 'text-[#B7A9A9] line-through' : 'text-[#C12223]'}`}>
                       {lead.offerPercent}% off · {lead.offerCode}

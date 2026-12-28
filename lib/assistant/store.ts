@@ -16,6 +16,11 @@ export async function getOrCreateConversation(opts: { conversationId?: string | 
   return created.id;
 }
 
+/** The course card the visitor was last shown in this chat. */
+export async function rememberCourse(conversationId: string, slug: string): Promise<void> {
+  await prisma.assistantConversation.update({ where: { id: conversationId }, data: { lastCourseSlug: slug.slice(0, 120) } });
+}
+
 /** The id back if this conversation belongs to this visitor, otherwise null (nothing is created). */
 export async function ownedConversationId(conversationId: string, visitorId: string): Promise<string | null> {
   const row = await prisma.assistantConversation.findFirst({ where: { id: conversationId, visitorId }, select: { id: true } });

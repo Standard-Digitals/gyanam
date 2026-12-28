@@ -7,7 +7,7 @@ import { clientIp, getAnthropic, hasAnthropicKey, isSameOrigin, newVisitorId, re
 import { DAY_MS, MINUTE_MS, checkSpendCaps, takeToken } from '@/lib/assistant/limits';
 import { buildReplyEvents } from '@/lib/assistant/events';
 import { runAssistantTurn } from '@/lib/assistant/orchestrator';
-import { countVisitorMessagesToday, getOrCreateConversation, loadHistory, saveAssistantMessage, saveUserMessage, tokensSince, visibleHistory } from '@/lib/assistant/store';
+import { countVisitorMessagesToday, getOrCreateConversation, loadHistory, rememberCourse, saveAssistantMessage, saveUserMessage, tokensSince, visibleHistory } from '@/lib/assistant/store';
 import { firstName } from '@/lib/assistant/capture';
 import { getVisitor } from '@/lib/assistant/profile';
 import { buildTools } from '@/lib/assistant/tools';
@@ -125,6 +125,10 @@ export async function POST(req: NextRequest) {
         });
 
         // The reply is checked in full before anything is shown, then revealed a sentence at a time.
+        // Remember which course they were shown last, so a lead left later is tied to it and goes to its counsellor.
+        const shown = result.cards.find((c) => c.kind === 'course');
+        if (shown) await rememberCourse(conversationId, shown.slug).catch(() => undefined);
+
         const events = buildReplyEvents({ text: result.reply, cards: result.cards, choices: result.choices });
         const textEvents = events.filter((e) => e.type === 'text').length;
         const pause = Math.min(45, Math.floor(2500 / Math.max(1, textEvents)));

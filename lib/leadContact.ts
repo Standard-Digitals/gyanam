@@ -38,6 +38,8 @@ export function canContact(consentChannels: string[], channel: ContactChannel): 
 export interface LeadForMessage {
   fullName: string;
   targetExam: string | null;
+  /** The course they were looking at in the chat; named in preference to the exam. */
+  courseTitle?: string | null;
   source: string;
   offerCode: string | null;
   offerPercent: number | null;
@@ -48,7 +50,8 @@ export interface LeadForMessage {
 /** The first WhatsApp message to a lead. Only says what is true: where they came from, and the offer if they took it. */
 export function whatsappMessage(lead: LeadForMessage, counsellor: string | null, now: Date = new Date()): string {
   const hi = `Hi ${firstName(lead.fullName) ?? 'there'}, this is ${counsellor ?? 'a counsellor'} from Gyanm Academy.`;
-  const exam = lead.targetExam ? ` for ${lead.targetExam}` : '';
+  const about = lead.courseTitle ?? lead.targetExam;
+  const exam = about ? ` for ${about}` : '';
   const ask = lead.source === 'AI_ASSISTANT' ? `You were chatting with our assistant on the website${exam}.` : `Thank you for your enquiry${exam}.`;
   // A code past its deadline is not mentioned: it is the counsellor's call whether to honour it.
   const live = lead.offerCode && lead.offerPercent && !offerExpired(lead.offerExpiresAt, now);
