@@ -6,7 +6,7 @@ import { PageHeader } from '../_components/AdminUI';
 export default async function AdminLeadsPage() {
   const [leads, admins] = await Promise.all([
     prisma.lead.findMany({ orderBy: { createdAt: 'desc' } }),
-    prisma.adminUser.findMany({ select: { name: true, email: true }, orderBy: { createdAt: 'asc' } }),
+    prisma.adminUser.findMany({ select: { name: true, email: true, role: true }, orderBy: { createdAt: 'asc' } }),
   ]);
 
   return (
@@ -21,7 +21,7 @@ export default async function AdminLeadsPage() {
         }
       />
       <LeadsTable
-        admins={admins.map((a) => ({ value: a.email.toLowerCase(), label: a.name?.trim() || a.email }))}
+        admins={admins.map((a) => ({ value: a.email.toLowerCase(), label: a.name?.trim() || a.email, role: a.role }))}
         leads={leads.map((l) => ({
           id: l.id,
           fullName: l.fullName,

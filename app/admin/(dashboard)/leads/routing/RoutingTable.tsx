@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { AdminOptions } from '../AdminOptions';
 
 interface CourseRow {
   id: string;
@@ -10,6 +11,7 @@ interface CourseRow {
 interface AdminOption {
   value: string;
   label: string;
+  role: string;
 }
 
 export default function RoutingTable({ courses: initial, admins }: { courses: CourseRow[]; admins: AdminOption[] }) {
@@ -67,11 +69,7 @@ export default function RoutingTable({ courses: initial, admins }: { courses: Co
                   >
                     <option value="">Nobody (leads stay unassigned)</option>
                     {c.counsellor && !admins.some((a) => a.value === c.counsellor) && <option value={c.counsellor}>{c.counsellor}</option>}
-                    {admins.map((a) => (
-                      <option key={a.value} value={a.value}>
-                        {a.label}
-                      </option>
-                    ))}
+                    <AdminOptions admins={admins} />
                   </select>
                   {saved === c.id && <span className="ml-2 text-[11px] font-bold text-[#127A52]">Saved</span>}
                 </td>

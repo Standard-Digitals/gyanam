@@ -3,11 +3,12 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
+import { ADMIN_ROLES } from '@/lib/adminRoles';
 
 const bodySchema = z.object({
   name: z.string().min(1),
   email: z.string().email(),
-  role: z.enum(['super', 'editor', 'course_manager']),
+  role: z.enum(ADMIN_ROLES),
 });
 
 function generateTempPassword(): string {

@@ -6,7 +6,7 @@ import RoutingTable from './RoutingTable';
 export default async function CounsellorRoutingPage() {
   const [courses, admins] = await Promise.all([
     prisma.course.findMany({ select: { id: true, title: true, targetExam: true, counsellor: true }, orderBy: { title: 'asc' } }),
-    prisma.adminUser.findMany({ select: { name: true, email: true }, orderBy: { createdAt: 'asc' } }),
+    prisma.adminUser.findMany({ select: { name: true, email: true, role: true }, orderBy: { createdAt: 'asc' } }),
   ]);
 
   return (
@@ -22,7 +22,7 @@ export default async function CounsellorRoutingPage() {
       />
       <RoutingTable
         courses={courses.map((c) => ({ id: c.id, title: c.title, targetExam: c.targetExam, counsellor: c.counsellor }))}
-        admins={admins.map((a) => ({ value: a.email.toLowerCase(), label: a.name?.trim() || a.email }))}
+        admins={admins.map((a) => ({ value: a.email.toLowerCase(), label: a.name?.trim() || a.email, role: a.role }))}
       />
     </div>
   );

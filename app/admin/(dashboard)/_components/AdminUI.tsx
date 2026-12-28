@@ -1,10 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 
-export const ADMIN_ROLE_LABELS: Record<string, string> = {
-  super: 'Super Admin',
-  editor: 'Content Editor',
-  course_manager: 'Course Manager',
-};
+import { ADMIN_ROLE_LABELS } from '@/lib/adminRoles';
+export { ADMIN_ROLE_LABELS };
 
 export function PageHeader({
   title,

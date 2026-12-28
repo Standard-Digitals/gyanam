@@ -4,6 +4,7 @@ import { Download, MessageCircle, Phone } from 'lucide-react';
 import { canContact, telLink, whatsappLink, whatsappMessage } from '@/lib/leadContact';
 import { formatIst } from '@/lib/assistant/capture';
 import { offerExpired } from '@/lib/offerDeadline';
+import { AdminOptions } from './AdminOptions';
 import FilterPopover from '../_components/FilterPopover';
 import FilterSelect from '../_components/FilterSelect';
 import DateRangeFields from '../_components/DateRangeFields';
@@ -35,6 +36,7 @@ interface Lead {
 interface AdminOption {
   value: string;
   label: string;
+  role: string;
 }
 
 const STATUS_OPTIONS = ['NEW', 'CONTACTED', 'CONVERTED', 'CLOSED'];
@@ -250,11 +252,7 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
                   >
                     <option value="">Unassigned</option>
                     {lead.assignedTo && !admins.some((a) => a.value === lead.assignedTo) && <option value={lead.assignedTo}>{lead.assignedTo}</option>}
-                    {admins.map((a) => (
-                      <option key={a.value} value={a.value}>
-                        {a.label}
-                      </option>
-                    ))}
+                    <AdminOptions admins={admins} />
                   </select>
                 </td>
                 <td className="px-3 py-3">
