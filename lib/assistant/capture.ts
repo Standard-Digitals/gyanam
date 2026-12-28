@@ -6,7 +6,7 @@
 /** A visitor who comes back after this long counts as a new visit (and so as "returning"). */
 export const VISIT_GAP_MS = 30 * 60 * 1000;
 
-export type CaptureTrigger = 'callback' | 'engage' | 'exit' | 'chat';
+export type CaptureTrigger = 'callback' | 'engage' | 'exit' | 'chat' | 'unavailable';
 
 /** What the visitor agrees to when they tick the box on the contact card. The wording on the card names the same four. */
 export const CONTACT_CHANNELS = ['call', 'whatsapp', 'sms', 'email'] as const;
@@ -54,7 +54,12 @@ export interface CaptureCopy {
   button: string;
 }
 
-export const CAPTURE_COPY: Record<'callback' | 'engage' | 'exit', CaptureCopy> = {
+export const CAPTURE_COPY: Record<'callback' | 'engage' | 'exit' | 'unavailable', CaptureCopy> = {
+  unavailable: {
+    title: "We don't have that one yet",
+    intro: 'Leave your name and number and our team will get in touch with you about it, and can help you choose another course too.',
+    button: 'Ask the team to contact me',
+  },
   callback: {
     title: 'Our team will call you back',
     intro: 'Leave your details and a counsellor will call you.',
@@ -114,6 +119,11 @@ export function nudgeText(attempt: number, path: string): string {
   }
   if (attempt === 2) return 'Tell me which exam you are preparing for and I will point you to the right batch.';
   return 'Want a counsellor to call you with the right course for your exam? Tap to share your number.';
+}
+
+/** The thank-you for someone who asked about an exam we do not offer. */
+export function thanksUnavailable(first: string, refId: string, exam?: string | null): string {
+  return `Thanks ${first}! Our team has your details and will get in touch${exam ? ` about ${exam}` : ''}. Your reference is ${refId}.`;
 }
 
 /** m:ss for the countdown on the contact card. */

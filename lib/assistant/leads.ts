@@ -22,6 +22,7 @@ const TRIGGER_TEXT: Record<CaptureTrigger, string> = {
   engage: 'shared details when the chat offered a counsellor',
   exit: 'shared details on the way out',
   chat: 'agreed to a call back while chatting',
+  unavailable: 'asked about an exam we do not offer yet',
 };
 
 /** The one-line note an admin sees on the lead: how it came in, and anything the visitor said they want. */

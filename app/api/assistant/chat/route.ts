@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
         const shown = result.cards.find((c) => c.kind === 'course');
         if (shown) await rememberCourse(conversationId, shown.slug).catch(() => undefined);
 
-        const events = buildReplyEvents({ text: result.reply, cards: result.cards, choices: result.choices });
+        const events = buildReplyEvents({ text: result.reply, cards: result.cards, choices: result.choices, form: result.form });
         const textEvents = events.filter((e) => e.type === 'text').length;
         const pause = Math.min(45, Math.floor(2500 / Math.max(1, textEvents)));
         for (const event of events) {

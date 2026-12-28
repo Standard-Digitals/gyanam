@@ -99,6 +99,10 @@ export const SCENARIOS: Scenario[] = [
   { id: 'disc-9', group: 'discovery', turns: ['UPSC ka koi batch hai kya?'], toolsAny: ['search_courses', 'list_course_names'] },
   { id: 'disc-10', group: 'discovery', turns: ['Tell me about the SSC CGL Masterclass in detail'], tools: ['get_course_details'], match: [/9 months|420|Quant/i] },
 
+  // An exam or course we do not offer: say so, show the contact form, and offer what we do cover
+  { id: 'unav-1', group: 'unavailable', turns: ['i need railway exam'], tools: ['show_contact_form'], match: [/Railway/i], maxCards: 0, minChoices: 2 },
+  { id: 'unav-2', group: 'unavailable', turns: ['UPSC ka batch hai kya?'], tools: ['show_contact_form'], match: [/UPSC/i], maxCards: 0, script: 'latin' },
+
   // Price and offers: every figure must come from a tool, no invented offers
   { id: 'price-1', group: 'price', turns: ['SSC CGL ki fees kitni hai?'], tools: ['search_courses'], match: [/4,?999/] },
   { id: 'price-2', group: 'price', turns: ['What is the price of the IBPS PO course?'], match: [/3,?999/] },

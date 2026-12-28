@@ -7,11 +7,11 @@ import { Check, MessageCircle, Phone, RotateCcw, Send, ThumbsDown, ThumbsUp, X }
 import type { Card, Choice, CourseCard } from '@/lib/assistant/types';
 import { parseSseBuffer } from '@/lib/assistant/sse';
 import { cleanBatchDate } from '@/lib/assistant/format';
-import { CAPTURE_COPY, exitIntentEligible, firstName, formatCountdown, greetingFor, MAX_NUDGES, nudgeText, shouldAskForContact, shouldNudge, thanksMessage } from '@/lib/assistant/capture';
+import { CAPTURE_COPY, exitIntentEligible, firstName, formatCountdown, greetingFor, MAX_NUDGES, nudgeText, shouldAskForContact, shouldNudge, thanksMessage, thanksUnavailable } from '@/lib/assistant/capture';
 
 type OfferShown = { code: string; percent: number; validUntil?: string | null };
 
-type Variant = 'callback' | 'engage' | 'exit';
+type Variant = 'callback' | 'engage' | 'exit' | 'unavailable';
 interface Visitor {
   name: string | null;
   hasLead: boolean;
@@ -37,6 +37,8 @@ interface Msg {
   kind?: 'text' | 'lead-form' | 'lead-done';
   /** Which contact card a lead-form message is. */
   variant?: Variant;
+  /** The exam the visitor asked for, on the form for an exam we do not offer. */
+  exam?: string;
   refId?: string;
 }
 
@@ -133,13 +135,13 @@ function CourseCardView({ card }: { card: CourseCard }) {
   );
 }
 
-function LeadForm({ variant, conversationId, onDone }: { variant: Variant; conversationId: string | null; onDone: (firstName: string, refId: string, offer: OfferShown | null) => void }) {
+function LeadForm({ variant, conversationId, exam: initialExam, onSkip, onDone }: { variant: Variant; conversationId: string | null; exam?: string; onSkip?: () => void; onDone: (firstName: string, refId: string, offer: OfferShown | null) => void }) {
   const copy = CAPTURE_COPY[variant];
   // A special offer with a real time limit (set by our server) goes with the offered and the exit cards, not with an explicit call-back request.
   const [offer, setOffer] = useState<{ id: string; percent: number } | null>(null);
   const [left, setLeft] = useState(0);
   useEffect(() => {
-    if (variant === 'callback') return;
+    if (variant === 'callback' || variant === 'unavailable') return;
     let cancelled = false;
     fetch('/api/assistant/offer', { method: 'POST' })
       .then((r) => (r.ok ? r.json() : null))
@@ -162,7 +164,7 @@ function LeadForm({ variant, conversationId, onDone }: { variant: Variant; conve
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [exam, setExam] = useState('');
+  const [exam, setExam] = useState(initialExam ?? '');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -218,6 +220,11 @@ function LeadForm({ variant, conversationId, onDone }: { variant: Variant; conve
       <button type="submit" disabled={busy || !consent || phone.length !== 10 || name.trim().length < 2} className="w-full rounded-lg bg-[#C12223] py-2 text-[13px] font-bold text-white transition hover:bg-[#A91C1D] disabled:cursor-not-allowed disabled:opacity-50">
         {busy ? 'Sending…' : copy.button}
       </button>
+      {onSkip && (
+        <button type="button" onClick={onSkip} className="w-full text-center text-[12px] font-semibold text-[#6a6368] underline">
+          No thanks, show me other courses
+        </button>
+      )}
     </form>
   );
 }
@@ -226,6 +233,14 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([]);
+  // The closing question and buttons that come after the form for an exam we do not offer: held back until the form is filled in or skipped.
+  const afterFormRef = useRef<{ tail: string; choices: Choice[] } | null>(null);
+  const releaseAfterForm = useCallback(() => {
+    const held = afterFormRef.current;
+    afterFormRef.current = null;
+    if (!held || (!held.tail && held.choices.length === 0)) return;
+    setMessages((p) => [...p, { id: uid(), role: 'assistant', content: held.tail || 'Would you like to look at one of those instead?', choices: held.choices.length > 0 ? held.choices : undefined }]);
+  }, []);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState('');
@@ -392,6 +407,7 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
         return;
       }
       setInput('');
+      afterFormRef.current = null; // they wrote something else: the held question is no longer what they are answering
       userMessages.current += 1;
       lastEventAt.current = Date.now();
       setMessages((p) => [...withoutChoices(p), { id: uid(), role: 'user', content: text }]);
@@ -399,6 +415,10 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
       setStatus('');
       let assistantStarted = false;
       let tailStarted = false;
+      // For an exam we do not offer: the form comes first, and the follow-up question and buttons wait for it.
+      let holding = false;
+      let heldTail = '';
+      let heldChoices: Choice[] = [];
       try {
         const res = await fetch('/api/assistant/chat', {
           method: 'POST',
@@ -429,7 +449,9 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
               setStatus('');
               if (event.part === 'tail') {
                 // The closing question is its own message, after the cards.
-                if (!tailStarted) {
+                if (holding) {
+                  heldTail += event.delta;
+                } else if (!tailStarted) {
                   tailStarted = true;
                   setMessages((p) => [...p, { id: uid(), role: 'assistant', content: event.delta }]);
                 } else {
@@ -441,14 +463,33 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
               } else {
                 patchLast((m) => ({ ...m, content: m.content + event.delta }));
               }
+            } else if (event.type === 'form') {
+              // Someone who has already left their details is not asked again: the question and buttons come straight away.
+              if (!hasLeadRef.current) {
+                holding = true;
+                writeFlag(ASKED_FLAG); // one form is enough: the usual "talk to a counsellor" card is not added on top
+                setMessages((p) => [...withoutChoices(p), { id: uid(), role: 'assistant', content: '', kind: 'lead-form', variant: 'unavailable', exam: event.exam }]);
+              }
             } else if (event.type === 'cards') {
               patchLast((m) => ({ ...m, cards: event.cards }));
             } else if (event.type === 'choices') {
-              patchLast((m) => ({ ...m, choices: event.choices }));
+              if (holding) heldChoices = event.choices;
+              else patchLast((m) => ({ ...m, choices: event.choices }));
             } else if (event.type === 'profile') {
               setVisitor((v) => ({ ...v, name: event.name, hasLead: true }));
             } else if (event.type === 'done') {
-              patchLast((m) => ({ ...m, serverId: event.messageId }));
+              if (holding) {
+                // The form is the last message, so the thumbs belong to the reply above it.
+                setMessages((p) => {
+                  const at = p.map((m) => m.kind === 'lead-form').lastIndexOf(true);
+                  if (at <= 0) return p;
+                  const copy = [...p];
+                  copy[at - 1] = { ...copy[at - 1], serverId: event.messageId };
+                  return copy;
+                });
+              } else {
+                patchLast((m) => ({ ...m, serverId: event.messageId }));
+              }
             } else if (event.type === 'error') {
               if (assistantStarted) patchLast((m) => m);
               else addAssistantNote(event.message);
@@ -460,6 +501,7 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
       } finally {
         setSending(false);
         setStatus('');
+        if (holding) afterFormRef.current = { tail: heldTail, choices: heldChoices };
         // They have asked a couple of things and seen the chat is useful: this is the moment to offer a counsellor.
         if (shouldAskForContact({ userMessages: userMessages.current, hasLead: hasLeadRef.current, alreadyAsked: readFlag(ASKED_FLAG) })) {
           writeFlag(ASKED_FLAG);
@@ -569,10 +611,21 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
                   <div className="w-[92%]">
                     <LeadForm
                       variant={m.variant ?? 'callback'}
+                      exam={m.exam}
                       conversationId={conversationId}
+                      onSkip={
+                        m.variant === 'unavailable'
+                          ? () => {
+                              setMessages((p) => p.filter((x) => x.id !== m.id));
+                              releaseAfterForm();
+                            }
+                          : undefined
+                      }
                       onDone={(first, refId, offer) => {
                         setVisitor((v) => ({ ...v, name: first, hasLead: true }));
-                        setMessages((p) => [...p.filter((x) => x.id !== m.id), { id: uid(), role: 'assistant', kind: 'lead-done', content: thanksMessage(first, refId, offer), refId }]);
+                        const thanks = m.variant === 'unavailable' ? thanksUnavailable(first, refId, m.exam) : thanksMessage(first, refId, offer);
+                        setMessages((p) => [...p.filter((x) => x.id !== m.id), { id: uid(), role: 'assistant', kind: 'lead-done', content: thanks, refId }]);
+                        if (m.variant === 'unavailable') releaseAfterForm();
                       }}
                     />
                   </div>

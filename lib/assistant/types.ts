@@ -36,6 +36,8 @@ export type StreamEvent =
   | { type: 'text'; delta: string; part?: 'tail' }
   | { type: 'cards'; cards: Card[] }
   | { type: 'choices'; choices: Choice[] }
+  /** Show the contact form for an exam we do not offer. The follow-up question and buttons that come after it wait for the form. */
+  | { type: 'form'; variant: 'unavailable'; exam: string }
   /** The visitor handed over their details during the chat (the assistant saved them), so the widget stops asking. */
   | { type: 'profile'; name: string; hasLead: boolean }
   | { type: 'done'; messageId: string }

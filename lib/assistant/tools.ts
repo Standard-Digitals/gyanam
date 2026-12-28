@@ -67,6 +67,8 @@ export interface ToolOutput {
   profile?: { name: string };
   /** What this tool did, in one line, kept with the reply so the assistant remembers it did it (a ticket sent, a request saved). */
   record?: string;
+  /** Show the visitor a contact form (for an exam or course we do not offer). */
+  form?: { variant: 'unavailable'; exam: string };
   isError?: boolean;
 }
 
@@ -216,6 +218,20 @@ export function buildTools(): AssistantTool[] {
         const unique = choices.filter((c, i) => choices.findIndex((x) => x.label.toLowerCase() === c.label.toLowerCase()) === i).slice(0, 6);
         if (unique.length < 2) return { text: json({ error: 'Need at least two real options to choose between (not next steps like callback or how to join). Ask your question without buttons.' }), isError: true };
         return { text: json({ buttonsShown: unique.map((c) => c.label) }), choices: unique };
+      },
+    },
+    {
+      name: 'show_contact_form',
+      statusLabel: 'Preparing a form…',
+      description:
+        'Show the visitor a short form for their name and number, for when they ask about an exam or course we do not offer. Use it together with a reply that says plainly we do not have it. The form appears right after your reply, so the team can reach them; do not ask for their number yourself. Your closing question and buttons are shown only after they have filled the form in or skipped it.',
+      inputSchema: obj({ exam: str('The exam or course they asked for, as they said it, for example "Railway".') }, ['exam']),
+      schema: z.object({ exam: z.string().trim().min(2).max(60) }),
+      async run(args) {
+        return {
+          text: json({ shown: true, note: 'The form is shown after your reply. Now ask your usual closing question and offer the exams we do cover as buttons; they appear after the form.' }),
+          form: { variant: 'unavailable', exam: String(args.exam).slice(0, 60) },
+        };
       },
     },
     {

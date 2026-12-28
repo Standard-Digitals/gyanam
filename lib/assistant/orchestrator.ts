@@ -46,6 +46,8 @@ export interface TurnResult {
   choices: Choice[];
   /** Set when the assistant saved the visitor's details this turn. */
   profile: { name: string } | null;
+  /** The contact form to show after the reply (an exam we do not offer). */
+  form: { variant: 'unavailable'; exam: string } | null;
   toolCalls: { name: string; ok: boolean; ms: number; /** What the tool did, kept so the assistant remembers it later. */ note?: string }[];
   usage: TokenUsage;
   model: string;
@@ -57,7 +59,7 @@ export interface TurnResult {
 }
 
 /** Tools that only decide what is shown beside the reply. The text written with them is the answer itself. */
-const PRESENTATION_TOOLS = new Set(['show_courses', 'offer_choices']);
+const PRESENTATION_TOOLS = new Set(['show_courses', 'offer_choices', 'show_contact_form']);
 const MIN_ANSWER_CHARS = 20;
 
 export const SAFE_FALLBACK_REPLY =
@@ -88,6 +90,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
   const cardsByTool: { tool: string; cards: Card[] }[] = [];
   let choices: Choice[] = [];
   let profile: { name: string } | null = null;
+  let form: { variant: 'unavailable'; exam: string } | null = null;
   const rejected: TurnResult['rejected'] = [];
   const reject = (text: string, stopReason: string | null, problems: ReplyProblem[]) => rejected.push({ text: text.slice(0, 600), stopReason, problems: problems.map((p) => p.code) });
   const toolResultTexts: string[] = [];
@@ -107,6 +110,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
     cards: fallbackReason ? [] : dedupeCards(selectCards(cardsByTool)),
     choices: fallbackReason ? [] : choices,
     profile: fallbackReason ? null : profile,
+    form: fallbackReason ? null : form,
     toolCalls,
     usage,
     model,
@@ -167,6 +171,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
             if (out.cards) cardsByTool.push({ tool: tool.name, cards: out.cards });
             if (out.choices) choices = out.choices;
             if (out.profile) profile = out.profile;
+            if (out.form) form = out.form;
             return { type: 'tool_result', tool_use_id: use.id, content: out.text, ...(out.isError ? { is_error: true } : {}) };
           })
         );
