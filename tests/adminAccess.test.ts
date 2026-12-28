@@ -6,10 +6,11 @@ test('a counsellor can open the leads page and change a lead, and nothing else',
   assert.equal(canAccess('counsellor', '/admin/leads'), true);
   assert.equal(canAccess('counsellor', '/admin/leads/'), true);
   assert.equal(canAccess('counsellor', '/api/admin/leads/clx123abc'), true);
+  assert.equal(canAccess('counsellor', '/api/admin/account/password'), true, 'their own password');
   for (const path of ['/admin', '/admin/', '/admin/students', '/admin/payments', '/admin/orders', '/admin/enrollments', '/admin/tickets', '/admin/settings', '/admin/courses', '/admin/leads/routing', '/admin/leads/anything']) {
     assert.equal(canAccess('counsellor', path), false, path);
   }
-  for (const path of ['/api/admin/team', '/api/admin/team/abc', '/api/admin/course-counsellors', '/api/admin/leads', '/api/admin/leads/a/b', '/api/admin/settings', '/api/admin/students/x']) {
+  for (const path of ['/api/admin/team', '/api/admin/team/abc', '/api/admin/course-counsellors', '/api/admin/leads', '/api/admin/leads/a/b', '/api/admin/settings', '/api/admin/students/x', '/api/admin/account', '/api/admin/account/password/x', '/api/admin/team/abc/reset-password']) {
     assert.equal(canAccess('counsellor', path), false, path);
   }
 });

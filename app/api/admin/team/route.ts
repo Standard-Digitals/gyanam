@@ -1,19 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ADMIN_ROLES } from '@/lib/adminRoles';
+import { generateTempPassword } from '@/lib/adminPassword';
 
 const bodySchema = z.object({
   name: z.string().min(1),
   email: z.string().email(),
   role: z.enum(ADMIN_ROLES),
 });
-
-function generateTempPassword(): string {
-  return crypto.randomBytes(9).toString('base64url');
-}
 
 export async function POST(req: NextRequest) {
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));

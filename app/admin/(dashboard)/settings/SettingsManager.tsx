@@ -174,6 +174,21 @@ export default function SettingsManager({
     }
   };
 
+  // A new temporary password, shown once in the same panel that shows it for a new account. Only a Super Admin is allowed to ask.
+  const resetPassword = async (id: string, email: string) => {
+    if (!confirm(`Reset the password for ${email}? Their old password stops working.`)) return;
+    setMenuOpenId(null);
+    try {
+      const res = await fetch(`/api/admin/team/${id}/reset-password`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not reset the password');
+      setNewAdminPassword({ email: data.email, password: data.tempPassword });
+      setPasswordCopied(false);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Could not reset the password');
+    }
+  };
+
   const removeMember = async (id: string) => {
     if (!confirm('Remove this team member?')) return;
     setMenuOpenId(null);
@@ -395,6 +410,12 @@ export default function SettingsManager({
                         {label}
                       </button>
                     ))}
+                    <button
+                      onClick={() => resetPassword(member.id, member.email)}
+                      className="w-full text-left px-3 py-1.5 text-xs font-semibold text-[#1F1A1C] border-t border-gray-100 hover:bg-[#FBF6F4]"
+                    >
+                      Reset password
+                    </button>
                     <button
                       onClick={() => removeMember(member.id)}
                       disabled={member.id === currentAdminId}

@@ -20,9 +20,14 @@ export default async function AdminLeadsPage() {
         subtitle={`${leads.length} total`}
         action={
           counsellor ? undefined : (
-          <Link href="/admin/leads/routing" className="rounded-xl border border-[#F3DCDD] bg-white px-3.5 py-2 text-xs font-bold text-[#1F1A1C]">
-            Counsellor routing
-          </Link>
+            <div className="flex gap-2">
+              <Link href="/admin/leads/insights" className="rounded-xl border border-[#F3DCDD] bg-white px-3.5 py-2 text-xs font-bold text-[#1F1A1C]">
+                Insights
+              </Link>
+              <Link href="/admin/leads/routing" className="rounded-xl border border-[#F3DCDD] bg-white px-3.5 py-2 text-xs font-bold text-[#1F1A1C]">
+                Counsellor routing
+              </Link>
+            </div>
           )
         }
       />
