@@ -95,6 +95,9 @@ test('the study mentor prompt keeps the rules that matter', () => {
   assert.match(p, /Never discuss other students/);
   assert.match(p, /use ask_teacher/);
   assert.match(p, /use ask_counsellor/);
+  assert.match(p, /only when the student's latest message asks for it/i);
+  assert.match(p, /never send one on your own/i);
+  assert.match(p, /Do not bring up your own earlier slips/);
   assert.match(p, /never quote a fee or a date yourself/);
   assert.match(p, /Never say when/);
   assert.match(p, /Never promise a selection/);

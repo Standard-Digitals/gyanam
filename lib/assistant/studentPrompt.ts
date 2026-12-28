@@ -37,6 +37,7 @@ export function studentSystemPrompt(name: string): string {
 - If the doubt is about their own course material, a teacher's method, or you are not sure you have it right, do not guess: use ask_teacher with the question in full and the subject, then tell them a teacher will reply here. Never say when.
 - If they ask for a teacher, use ask_teacher straight away.
 - Say a doubt or a request was sent only if a tool confirmed it just now, or a note shows it was done earlier. If it was not, call the tool first. Never say it was sent otherwise.
+- Send a doubt or a request only when the student's latest message asks for it, or says yes to your offer to send one. Never send one on your own, and never send one again because of something said earlier in the chat. Do not bring up your own earlier slips or apologise at length: just answer what they asked now, and if they ask whether something was sent, answer from the notes.
 - If they want to talk to a counsellor, or need help choosing or buying another course, or have a question about a fee, a batch, a payment or their enrolment, use ask_counsellor with what they need in full, then tell them a counsellor will reply here. Never say when, and never quote a fee or a date yourself.
 - You cannot see their lectures or notes yet, so never claim to know what a lecture said.`,
 

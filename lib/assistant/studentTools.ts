@@ -135,7 +135,7 @@ export function buildStudentTools(): AssistantTool[] {
       name: 'ask_teacher',
       statusLabel: 'Sending your doubt to a teacher…',
       description:
-        'Send the student\'s doubt to a teacher. Use when they ask for a teacher, when the doubt is about their own course content, or when you are not sure of the answer. Write the question in full, with the context a teacher needs. A teacher will reply in this chat; never promise when.',
+        'Send the student\'s doubt to a teacher. Use when they ask for a teacher, when the doubt is about their own course content, or when you are not sure of the answer. Write the question in full, with the context a teacher needs. A teacher will reply in this chat; never promise when. Only when the latest message from the student asks for it, or says yes to your offer.',
       inputSchema: obj({ subject: str('The subject, for example "Quantitative Aptitude".'), question: str("The doubt in full, in the student's own words plus any context.") }, ['subject', 'question']),
       schema: z.object({ subject: z.string().trim().min(2).max(60), question: z.string().trim().min(10).max(1500) }),
       async run(args, ctx) {
@@ -148,7 +148,7 @@ export function buildStudentTools(): AssistantTool[] {
       name: 'ask_counsellor',
       statusLabel: 'Passing this to a counsellor…',
       description:
-        'Ask the counsellors to help the student. Use when they want to talk to a counsellor, or need help choosing or buying another course, a fee or batch question, a payment or enrolment problem: things a teacher does not decide. Write what they need in full. A counsellor will reply in this chat; never promise when, and never quote a fee yourself.',
+        'Ask the counsellors to help the student. Use when they want to talk to a counsellor, or need help choosing or buying another course, a fee or batch question, a payment or enrolment problem: things a teacher does not decide. Write what they need in full. A counsellor will reply in this chat; never promise when, and never quote a fee yourself. Only when the latest message from the student asks for it, or says yes to your offer.',
       inputSchema: obj({ topic: str('What it is about, for example "Choosing a course".'), message: str('What the student needs, in full.') }, ['topic', 'message']),
       schema: z.object({ topic: z.string().trim().min(2).max(60), message: z.string().trim().min(5).max(1500) }),
       async run(args, ctx) {
