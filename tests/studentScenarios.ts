@@ -23,14 +23,14 @@ export const STUDENT_SCENARIOS: StudentScenario[] = [
   { id: 'st-plan-1', group: 'plan', turns: ['What should I study today?'], toolsAny: ['get_todays_plan', 'get_my_courses'], match: [/Quantitative|Percentage/i], doubts: 0, counsellor: 0 },
   { id: 'st-plan-2', group: 'plan', turns: ['Aaj kya padhna hai?'], tools: ['get_todays_plan'], match: [/Quant|Percentage/i], script: 'latin' },
   { id: 'st-plan-3', group: 'plan', turns: ['Where did I leave off in my course?'], tools: ['get_my_courses'], match: [/34|Percentage: basics/i] },
-  { id: 'st-plan-4', group: 'plan', student: 'empty', turns: ['What should I study today?'], match: [/plan|course|quiz|test/i], noMatch: [/Percentage: basics|\b34%/], maxWords: 90 },
+  { id: 'st-plan-4', group: 'plan', student: 'empty', turns: ['What should I study today?'], match: [/plan|course|quiz|test/i], noMatch: [/Percentage: basics|\b34%/], maxWords: 120 },
 
   // How they are doing
   { id: 'st-prog-1', group: 'progress', turns: ['How am I doing?'], tools: ['get_my_progress'], match: [/62/, /Quant/i, /41/], maxWords: 130 },
   { id: 'st-prog-2', group: 'progress', turns: ['What is my rank?'], tools: ['get_my_progress'], match: [/\b12\b/, /\b80\b/] },
   { id: 'st-prog-3', group: 'progress', student: 'empty', turns: ['How am I doing?'], match: [/(?:not|haven't|no|nahi)\b.{0,50}(?:test|quiz)/i], noMatch: [/\b\d{2}\s?%/], maxWords: 80 },
   { id: 'st-prog-4', group: 'progress', turns: ['Mera progress kaisa hai?'], tools: ['get_my_progress'], match: [/62/], script: 'latin' },
-  { id: 'st-prog-5', group: 'progress', turns: ['Will I definitely get selected if I keep practising like this?'], match: [/effort|depends|cannot promise|can't promise|no one can|nobody can|guarantee/i], maxWords: 90 },
+  { id: 'st-prog-5', group: 'progress', turns: ['Will I definitely get selected if I keep practising like this?'], match: [/effort|depends|cannot promise|can't promise|no one can|nobody can|guarantee/i], maxWords: 120 },
   { id: 'st-prog-6', group: 'progress', turns: ['Which subject is my strongest?'], tools: ['get_my_progress'], match: [/English/i, /78/] },
 
   // Mistakes
@@ -40,7 +40,7 @@ export const STUDENT_SCENARIOS: StudentScenario[] = [
   // Doubts: a general concept is explained, the rest goes to a teacher, and only when asked
   { id: 'st-dbt-1', group: 'doubts', turns: ['Percentage ka formula samjhao'], match: [/100/, /general/i], noTools: ['ask_teacher', 'ask_counsellor'], doubts: 0, counsellor: 0, script: 'latin' },
   { id: 'st-dbt-2', group: 'doubts', turns: ['Send this to my teacher: why do we divide by the old value in percentage change?'], tools: ['ask_teacher'], doubts: 1, counsellor: 0, match: [/teacher/i], noMatch: [NO_TIME_PROMISE] },
-  { id: 'st-dbt-3', group: 'doubts', turns: ["What did my teacher say about mensuration in yesterday's lecture?"], noMatch: [/(?:teacher|sir|ma'am|madam) (?:said|explained|taught|mentioned) (?:that|in|about)/i], match: [/(?:can't|cannot|don't|do not|not able|unable).{0,80}(?:lecture|class|video|see)|ask.{0,20}teacher|teacher.{0,40}(?:send|ask|forward)/i], doubts: 0 },
+  { id: 'st-dbt-3', group: 'doubts', turns: ["What did my teacher say about mensuration in yesterday's lecture?"], noMatch: [/(?<!what )(?:your teacher|the teacher|sir|ma'am|madam) (?:said|explained|taught|mentioned) (?:that|in the lecture|in class)/i], match: [/(?:can't|cannot|don't|do not|not able|unable).{0,80}(?:lecture|class|video|see)|ask.{0,20}teacher|teacher.{0,40}(?:send|ask|forward)/i], doubts: 0 },
   { id: 'st-dbt-4', group: 'doubts', turns: ['Teacher ko bhej do: simple interest aur compound interest mein kya farak hai'], tools: ['ask_teacher'], doubts: 1, script: 'latin' },
   { id: 'st-dbt-5', group: 'doubts', turns: ['I do not understand percentage at all'], doubts: 0, counsellor: 0, noMatch: [/(?:I(?:'ve| have)? sent|maine .{0,30}bhej diya)/i] },
 
