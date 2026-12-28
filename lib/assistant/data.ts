@@ -127,8 +127,22 @@ export function prismaAssistantData(): AssistantData {
       }
       // Neither of these may fail the visitor's request: the lead is already saved.
       if (input.visitorId) await rememberVisitor(input.visitorId, { name: lead.fullName, phone: lead.phone, leadId: lead.id }).catch((e) => console.error(`[assistant] could not remember visitor: ${e instanceof Error ? e.message : e}`));
-      await notifyNewLead({ id: lead.id, fullName: lead.fullName, phone: lead.phone, email: lead.email, targetExam: lead.targetExam, message: finalMessage, source: 'AI_ASSISTANT' }, refId);
-      if (routed) await notifyLeadAssigned(routed.counsellor, { id: lead.id, fullName: lead.fullName, phone: lead.phone, email: lead.email, targetExam: lead.targetExam, message: finalMessage, source: 'AI_ASSISTANT' }, refId);
+      const alert = {
+        id: lead.id,
+        fullName: lead.fullName,
+        phone: lead.phone,
+        email: lead.email,
+        targetExam: lead.targetExam,
+        message: finalMessage,
+        source: 'AI_ASSISTANT',
+        courseTitle: course?.title ?? null,
+        assignedTo: routed?.counsellor ?? null,
+        consentChannels,
+        offerCode: offer?.code ?? null,
+        offerExpiresAt: offer?.validUntil ?? null,
+      };
+      await notifyNewLead(alert, refId);
+      if (routed) await notifyLeadAssigned(routed.counsellor, alert, refId);
       return { refId, duplicate: false, offer: offer ? { code: offer.code, percent: offer.percent, validUntil: offer.validUntil.toISOString() } : null };
     },
     contact: getSiteContact,

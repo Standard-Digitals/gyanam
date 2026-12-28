@@ -3,6 +3,8 @@
  * through esc() before it enters the HTML, so nobody can put markup or links into our emails.
  * Each template returns { subject, html, text }.
  */
+import { formatIst } from '@/lib/assistant/capture';
+
 export interface RenderedMail {
   subject: string;
   html: string;
@@ -53,14 +55,57 @@ const ADMIN_FOOTER = 'Admin alert from the GYANAM website. You can switch these 
 
 // ---------------------------------------------------------------- admin alerts
 
-export interface LeadData { fullName: string; phone: string; email?: string | null; targetExam?: string | null; mode?: string | null; center?: string | null; message?: string | null; source: string; refId: string }
-export function adminNewLead(d: LeadData, siteUrl: string): RenderedMail {
-  const r = rows([['Name', d.fullName], ['Phone', d.phone], ['Email', d.email], ['Exam', d.targetExam], ['Mode', d.mode], ['Centre', d.center], ['Source', d.source], ['Message', trimTo(d.message, 1000)], ['Reference', d.refId]]);
+export interface LeadData {
+  fullName: string;
+  phone: string;
+  email?: string | null;
+  targetExam?: string | null;
+  mode?: string | null;
+  center?: string | null;
+  message?: string | null;
+  source: string;
+  refId: string;
+  /** The course they were looking at in the chat. */
+  courseTitle?: string | null;
+  /** The counsellor the lead went to (an email). */
+  assignedTo?: string | null;
+  /** The ways the lead agreed to be contacted: call, whatsapp, sms, email. */
+  consentChannels?: string[];
+  offerCode?: string | null;
+  offerExpiresAt?: Date | string | null;
+}
+
+const CHANNEL_LABELS: Record<string, string> = { call: 'Call', whatsapp: 'WhatsApp', sms: 'SMS', email: 'Email' };
+
+/**
+ * The alert for a new lead. `assignedToYou` is the email to the counsellor it was assigned to: the same details, with that said
+ * in the title and the subject. The ways the lead agreed to be contacted are in it, so a counsellor does not WhatsApp someone
+ * who only asked for a call.
+ */
+export function adminNewLead(d: LeadData, siteUrl: string, opts: { assignedToYou?: boolean } = {}): RenderedMail {
+  const agreed = d.consentChannels && d.consentChannels.length > 0 ? d.consentChannels.map((c) => CHANNEL_LABELS[c] ?? c).join(', ') : null;
+  const code = d.offerCode ? `${d.offerCode}${d.offerExpiresAt ? ` (valid until ${formatIst(new Date(d.offerExpiresAt))})` : ''}` : null;
+  const r = rows([
+    ['Name', d.fullName],
+    ['Phone', d.phone],
+    ['Email', d.email],
+    ['Course', d.courseTitle],
+    ['Exam', d.targetExam],
+    ['Mode', d.mode],
+    ['Centre', d.center],
+    ['Source', d.source],
+    ['Assigned to', opts.assignedToYou ? 'You' : d.assignedTo],
+    ['Agreed to be contacted by', agreed],
+    ['5% offer code', code],
+    ['Message', trimTo(d.message, 1000)],
+    ['Reference', d.refId],
+  ]);
   const link = `${siteUrl}/admin/leads`;
+  const title = opts.assignedToYou ? 'Lead assigned to you' : 'New lead';
   return {
-    subject: `New lead: ${oneLine(d.fullName, 50)} (${oneLine(d.source, 20)})`,
-    html: shell('New lead', `${r.html}<p><a href="${esc(link)}" style="color:#C12223;">Open leads in admin</a></p>`, ADMIN_FOOTER),
-    text: `New lead\n\n${r.text}\n\nOpen: ${link}`,
+    subject: `${opts.assignedToYou ? 'Assigned to you' : 'New lead'}: ${oneLine(d.fullName, 50)} (${oneLine(d.source, 20)})`,
+    html: shell(title, `${r.html}<p><a href="${esc(link)}" style="color:#C12223;">Open leads in admin</a></p>`, ADMIN_FOOTER),
+    text: `${title}\n\n${r.text}\n\nOpen: ${link}`,
   };
 }
 

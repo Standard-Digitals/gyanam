@@ -38,7 +38,25 @@ async function toAdmins(which: AdminSwitch, template: string, key: string, mail:
 const hourBucket = () => new Date().toISOString().slice(0, 13);
 const publicConfirmKey = (email: string) => `public_confirm:${email.trim().toLowerCase()}:${hourBucket()}`;
 
-export function notifyNewLead(lead: { id: string; fullName: string; phone: string; email?: string | null; targetExam?: string | null; mode?: string | null; center?: string | null; message?: string | null; source: string }, refId: string): Promise<void> {
+/** A new lead as the alert emails need it. The fields after `source` are optional, so a prisma Lead row fits as it is. */
+type LeadAlert = {
+  id: string;
+  fullName: string;
+  phone: string;
+  email?: string | null;
+  targetExam?: string | null;
+  mode?: string | null;
+  center?: string | null;
+  message?: string | null;
+  source: string;
+  courseTitle?: string | null;
+  assignedTo?: string | null;
+  consentChannels?: string[];
+  offerCode?: string | null;
+  offerExpiresAt?: Date | string | null;
+};
+
+export function notifyNewLead(lead: LeadAlert, refId: string): Promise<void> {
   return safely('new lead', async () => {
     const cfg = loadMailConfig();
     await toAdmins('newLeads', 'admin_new_lead', lead.id, T.adminNewLead({ ...lead, refId }, cfg.siteUrl));
@@ -49,12 +67,12 @@ export function notifyNewLead(lead: { id: string; fullName: string; phone: strin
 }
 
 /** The counsellor a new lead was assigned to (by course) gets their own email. Someone who already gets every alert is not emailed twice. */
-export function notifyLeadAssigned(to: string, lead: { id: string; fullName: string; phone: string; email?: string | null; targetExam?: string | null; mode?: string | null; center?: string | null; message?: string | null; source: string }, refId: string): Promise<void> {
+export function notifyLeadAssigned(to: string, lead: LeadAlert, refId: string): Promise<void> {
   return safely('lead assigned', async () => {
     const cfg = loadMailConfig();
     if (cfg.adminTo.includes(to.toLowerCase())) return;
-    const mail = T.adminNewLead({ ...lead, refId }, cfg.siteUrl);
-    await mailQueue.enqueue({ template: 'lead_assigned', to, mail: { ...mail, subject: `Assigned to you: ${mail.subject.replace(/^New lead: /, '')}` }, dedupeKey: `lead_assigned:${lead.id}:${to.toLowerCase()}`, admin: true });
+    const mail = T.adminNewLead({ ...lead, refId }, cfg.siteUrl, { assignedToYou: true });
+    await mailQueue.enqueue({ template: 'lead_assigned', to, mail, dedupeKey: `lead_assigned:${lead.id}:${to.toLowerCase()}`, admin: true });
   });
 }
 
