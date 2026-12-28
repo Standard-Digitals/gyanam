@@ -78,7 +78,7 @@ export const Footer: React.FC<{ contact: SiteContact }> = ({ contact }) => {
               <li><a href="#success-stories" className="hover:text-white transition">Selection Stories</a></li>
               <li><a href="#blog" className="hover:text-white transition">Exam Notifications</a></li>
               <li><a href="#faq" className="hover:text-white transition">FAQs & Helpdesk</a></li>
-              <li><a href="#" className="hover:text-white transition">Privacy Policy & Terms</a></li>
+              <li><a href="/privacy-policy" className="hover:text-white transition">Privacy Policy</a></li>
             </ul>
           </div>
 

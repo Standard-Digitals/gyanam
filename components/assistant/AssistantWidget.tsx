@@ -206,7 +206,13 @@ function LeadForm({ variant, conversationId, onDone }: { variant: Variant; conve
       <input className={field} placeholder="Exam you are preparing for (optional)" value={exam} onChange={(e) => setExam(e.target.value)} maxLength={80} />
       <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-[#6a6368]">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[#C12223]" required />
-        Yes, Gyanm may contact me by call, WhatsApp, SMS or email about my enquiry and its courses.
+        <span>
+          Yes, Gyanm may contact me by call, WhatsApp, SMS or email about my enquiry and its courses. See our{' '}
+          <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="font-semibold text-[#C12223] underline">
+            Privacy Policy
+          </a>
+          .
+        </span>
       </label>
       {error && <p className="text-[11px] font-semibold text-[#C12223]">{error}</p>}
       <button type="submit" disabled={busy || !consent || phone.length !== 10 || name.trim().length < 2} className="w-full rounded-lg bg-[#C12223] py-2 text-[13px] font-bold text-white transition hover:bg-[#A91C1D] disabled:cursor-not-allowed disabled:opacity-50">
