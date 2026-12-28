@@ -103,6 +103,8 @@ test('the study mentor prompt keeps the rules that matter', () => {
   assert.match(p, /Never promise a selection/);
   assert.match(p, /not from their course material/);
   assert.match(p, /Never ask for passwords, OTPs or payment details/);
+  assert.match(p, /Tele-MANAS helpline is open 24 hours on 14416/);
+  assert.match(p, /Never give any other helpline or phone number from memory/);
   assert.doesNotMatch(p, /\{|\}|undefined/);
   assert.equal(studentContextText({ firstName: 'Rahul' }), "The student's first name is Rahul.");
   assert.match(studentContextText({ firstName: null }), /do not know the student's name/);
