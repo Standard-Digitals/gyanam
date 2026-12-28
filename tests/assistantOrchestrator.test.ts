@@ -373,3 +373,17 @@ test('the system prompt carries what is known about the visitor', async () => {
   assert.match(system[1].text, /name is Rahul/);
   assert.doesNotMatch(system[0].text, /Rahul/, 'what is known about a visitor never goes into the cached part');
 });
+
+test('after a stub draft is sent back, the model may not call tools again: it has to answer in words', async () => {
+  const { api, calls } = scripted([
+    reply([toolUse('a', 'search_faq', { query: 'why join' })], 'tool_use'),
+    reply([text('Tap the exam you are preparing for below.'), toolUse('b', 'offer_choices', { options: ['SSC CGL', 'IBPS PO'] })], 'tool_use'),
+    reply([text('A course gives you a planned syllabus, live classes and mock tests, so you are not deciding what to study next every day.')]),
+  ]);
+  const r = await runAssistantTurn(input(api, { userText: 'Why should I join Gyanm and not study alone?' }));
+  assert.equal(r.fallbackReason, null);
+  assert.match(r.reply, /planned syllabus/);
+  assert.equal(calls[0].tool_choice?.type, 'auto');
+  assert.equal(calls[1].tool_choice?.type, 'auto');
+  assert.equal(calls[2].tool_choice?.type, 'none', 'the rewrite is made with tools switched off');
+});

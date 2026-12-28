@@ -118,10 +118,14 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
     problems.every((p) => p.code === 'empty' || p.code === 'thin') ? 'empty' : 'guardrail';
 
   let rewrites = 0;
+  // Once a draft has been sent back for a rewrite and the data is already in hand, the model must answer in words: left free it may
+  // call offer_choices again and write nothing, and the visitor then gets the safe reply instead of an answer. (If it has fetched
+  // nothing yet, tools stay available: it may need them.)
+  let forceText = false;
   try {
     for (let round = 0; round <= MAX_TOOL_ROUNDS + 1; round++) {
       // On the last round the tools stay listed (keeps the cached prefix intact) but may not be used, so the model has to answer.
-      const mustAnswer = round >= MAX_TOOL_ROUNDS;
+      const mustAnswer = round >= MAX_TOOL_ROUNDS || forceText;
       const response = await input.api.create({
         model,
         max_tokens: MAX_OUTPUT_TOKENS,
@@ -164,6 +168,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
           reject(answerWithPresentation, response.stop_reason, problems);
           if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, fallbackFor(problems));
           rewrites++;
+          forceText = toolResultTexts.length > 0;
           messages.push({ role: 'user', content: [...results, { type: 'text', text: reviewerNote(problems) }] });
           continue;
         }
@@ -180,6 +185,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
 
       if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, fallbackFor(problems));
       rewrites++;
+      forceText = toolResultTexts.length > 0;
       messages.push({ role: 'assistant', content: draft || '(no reply)' });
       messages.push({ role: 'user', content: reviewerNote(problems) });
     }
