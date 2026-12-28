@@ -41,7 +41,7 @@ export interface AssistantData {
   listFaqs(): Promise<FaqRow[]>;
   listResources(): Promise<ResourceRow[]>;
   findOrder(orderNumber: string): Promise<OrderRow | null>;
-  saveLead(input: LeadInput): Promise<{ refId: string; duplicate: boolean; offer?: { code: string; percent: number } | null }>;
+  saveLead(input: LeadInput): Promise<{ refId: string; duplicate: boolean; offer?: { code: string; percent: number; validUntil?: string | null } | null }>;
   contact(): Promise<SiteContact>;
   paymentsLive(): boolean;
 }

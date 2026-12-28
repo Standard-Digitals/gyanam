@@ -4,7 +4,10 @@ import { checkClaim, generateOfferCode, MAX_OFFER_PERCENT, offerConfig, offerNot
 import { formatCountdown, thanksMessage } from '../lib/assistant/capture';
 
 test('offer settings: 5% for 5 minutes by default, never above 5%, switchable off', () => {
-  assert.deepEqual(offerConfig({}), { enabled: true, percent: 5, minutes: 5 });
+  assert.deepEqual(offerConfig({}), { enabled: true, percent: 5, minutes: 5, validHours: 48 });
+  assert.equal(offerConfig({ ASSISTANT_OFFER_VALID_HOURS: '72' }).validHours, 72);
+  assert.equal(offerConfig({ ASSISTANT_OFFER_VALID_HOURS: '0' }).validHours, 48);
+  assert.equal(offerConfig({ ASSISTANT_OFFER_VALID_HOURS: '99999' }).validHours, 720);
   assert.equal(offerConfig({ ASSISTANT_OFFER_PERCENT: '3' }).percent, 3);
   assert.equal(offerConfig({ ASSISTANT_OFFER_PERCENT: '50' }).percent, MAX_OFFER_PERCENT, 'the cap the CEO set cannot be exceeded from settings');
   assert.equal(offerConfig({ ASSISTANT_OFFER_PERCENT: 'lots' }).percent, 5);
@@ -43,8 +46,11 @@ test('seconds left never goes below zero and rounds up', () => {
 test('the counsellor note and the visitor thank-you carry the code and the percentage', () => {
   assert.match(offerNote(5, 'SAVE-ABC234'), /5% off, code SAVE-ABC234/);
   assert.match(offerNote(5, 'SAVE-ABC234'), /honour/);
+  assert.match(offerNote(5, 'SAVE-ABC234', new Date('2027-01-12T13:00:00Z')), /valid until 12 Jan, 6:30 pm/, 'in Indian time whatever the server clock');
+  assert.doesNotMatch(offerNote(5, 'SAVE-ABC234'), /valid until/);
   const msg = thanksMessage('Rahul', 'GYN-AB12CD', { code: 'SAVE-ABC234', percent: 5 });
-  assert.match(msg, /5% special discount code is SAVE-ABC234/);
+  assert.match(msg, /5% special discount code is SAVE-ABC234\./);
+  assert.match(thanksMessage('Rahul', 'GYN-AB12CD', { code: 'SAVE-ABC234', percent: 5, validUntil: '2027-01-12T13:00:00Z' }), /SAVE-ABC234 \(valid until 12 Jan, 6:30 pm\)\./);
   assert.match(msg, /GYN-AB12CD/);
   assert.doesNotMatch(thanksMessage('Rahul', 'GYN-AB12CD'), /discount/, 'no offer taken, no talk of one');
 });

@@ -9,7 +9,7 @@ import { parseSseBuffer } from '@/lib/assistant/sse';
 import { cleanBatchDate } from '@/lib/assistant/format';
 import { CAPTURE_COPY, exitIntentEligible, firstName, formatCountdown, greetingFor, MAX_NUDGES, nudgeText, shouldAskForContact, shouldNudge, thanksMessage } from '@/lib/assistant/capture';
 
-type OfferShown = { code: string; percent: number };
+type OfferShown = { code: string; percent: number; validUntil?: string | null };
 
 type Variant = 'callback' | 'engage' | 'exit';
 interface Visitor {

@@ -81,6 +81,7 @@ model Lead {
   nextFollowUpAt DateTime?
   offerCode      String? // the special-offer code the chat promised this lead, if they took it in time
   offerPercent   Int?
+  offerExpiresAt DateTime? // a claimed code is honoured until then (48 hours)
   createdAt  DateTime   @default(now())
 
   @@index([createdAt])

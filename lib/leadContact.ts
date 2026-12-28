@@ -1,4 +1,5 @@
-import { firstName } from '@/lib/assistant/capture';
+import { firstName, formatIst } from '@/lib/assistant/capture';
+import { offerExpired } from '@/lib/offerDeadline';
 
 /**
  * How a counsellor reaches a lead from the admin Leads table: a call link and a WhatsApp link with a message written in
@@ -40,13 +41,18 @@ export interface LeadForMessage {
   source: string;
   offerCode: string | null;
   offerPercent: number | null;
+  /** When the code stops being honoured; null if it has no deadline. */
+  offerExpiresAt?: string | null;
 }
 
 /** The first WhatsApp message to a lead. Only says what is true: where they came from, and the offer if they took it. */
-export function whatsappMessage(lead: LeadForMessage, counsellor: string | null): string {
+export function whatsappMessage(lead: LeadForMessage, counsellor: string | null, now: Date = new Date()): string {
   const hi = `Hi ${firstName(lead.fullName) ?? 'there'}, this is ${counsellor ?? 'a counsellor'} from Gyanm Academy.`;
   const exam = lead.targetExam ? ` for ${lead.targetExam}` : '';
   const ask = lead.source === 'AI_ASSISTANT' ? `You were chatting with our assistant on the website${exam}.` : `Thank you for your enquiry${exam}.`;
-  const offer = lead.offerCode && lead.offerPercent ? ` Your ${lead.offerPercent}% special discount code is ${lead.offerCode}; I will apply it when you enrol.` : '';
+  // A code past its deadline is not mentioned: it is the counsellor's call whether to honour it.
+  const live = lead.offerCode && lead.offerPercent && !offerExpired(lead.offerExpiresAt, now);
+  const until = lead.offerExpiresAt ? ` (valid until ${formatIst(new Date(lead.offerExpiresAt))})` : '';
+  const offer = live ? ` Your ${lead.offerPercent}% special discount code is ${lead.offerCode}${until}; I will apply it when you enrol.` : '';
   return `${hi} ${ask} When is a good time to call you?${offer}`;
 }

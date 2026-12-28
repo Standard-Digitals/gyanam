@@ -2,6 +2,8 @@
 import { useMemo, useState } from 'react';
 import { Download, MessageCircle, Phone } from 'lucide-react';
 import { canContact, telLink, whatsappLink, whatsappMessage } from '@/lib/leadContact';
+import { formatIst } from '@/lib/assistant/capture';
+import { offerExpired } from '@/lib/offerDeadline';
 import FilterPopover from '../_components/FilterPopover';
 import FilterSelect from '../_components/FilterSelect';
 import DateRangeFields from '../_components/DateRangeFields';
@@ -23,6 +25,8 @@ interface Lead {
   consentChannels: string[];
   offerCode: string | null;
   offerPercent: number | null;
+  /** When the code stops being honoured; null for a code taken before codes had a deadline. */
+  offerExpiresAt: string | null;
   createdAt: string;
 }
 
@@ -136,8 +140,8 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
   const handleExport = () => {
     downloadCsv(
       'leads.csv',
-      ['Name', 'Phone', 'Email', 'Exam', 'Notes', 'Source', 'Status', 'Assigned to', 'Next follow-up', 'Agreed to contact by', 'Offer code', 'Date'],
-      filteredLeads.map((l) => [l.fullName, l.phone, l.email ?? '', l.targetExam ?? '', l.message ?? '', l.source, l.status, l.assignedTo ?? '', l.nextFollowUpAt ?? '', l.consentChannels.join(' '), l.offerCode ?? '', new Date(l.createdAt).toLocaleDateString()])
+      ['Name', 'Phone', 'Email', 'Exam', 'Notes', 'Source', 'Status', 'Assigned to', 'Next follow-up', 'Agreed to contact by', 'Offer code', 'Offer valid till', 'Date'],
+      filteredLeads.map((l) => [l.fullName, l.phone, l.email ?? '', l.targetExam ?? '', l.message ?? '', l.source, l.status, l.assignedTo ?? '', l.nextFollowUpAt ?? '', l.consentChannels.join(' '), l.offerCode ?? '', l.offerExpiresAt ?? '', new Date(l.createdAt).toLocaleDateString()])
     );
   };
 
@@ -216,7 +220,14 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
                 <td className="px-3 py-3 font-semibold text-[#1F1A1C]">
                   {lead.fullName}
                   {lead.targetExam && <span className="block text-[11px] font-normal text-[#888888]">{lead.targetExam}</span>}
-                  {lead.offerCode && <span className="block whitespace-nowrap text-[11px] font-bold text-[#C12223]">{lead.offerPercent}% off · {lead.offerCode}</span>}
+                  {lead.offerCode && (
+                    <span className={`block whitespace-nowrap text-[11px] font-bold ${offerExpired(lead.offerExpiresAt) ? 'text-[#B7A9A9] line-through' : 'text-[#C12223]'}`}>
+                      {lead.offerPercent}% off · {lead.offerCode}
+                    </span>
+                  )}
+                  {lead.offerCode && lead.offerExpiresAt && (
+                    <span className="block whitespace-nowrap text-[10.5px] font-normal text-[#888888]">{offerExpired(lead.offerExpiresAt) ? 'offer expired' : `valid till ${formatIst(new Date(lead.offerExpiresAt))}`}</span>
+                  )}
                 </td>
                 <td className="px-3 py-3 text-[#555555]" title={lead.consentChannels.length ? `Agreed to be contacted by: ${lead.consentChannels.join(', ')}` : undefined}>
                   {lead.phone}

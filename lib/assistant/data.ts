@@ -84,7 +84,7 @@ export function prismaAssistantData(): AssistantData {
           await prisma.lead.update({ where: { id: existing.id }, data: { message: `${existing.message ?? ''}\n[Follow-up] ${note}`.trim() } });
         }
         if (input.visitorId) await rememberVisitor(input.visitorId, { name: existing.fullName, phone: existing.phone, leadId: existing.id }).catch(() => undefined);
-        return { refId: leadRef(existing.id), duplicate: true, offer: existing.offerCode && existing.offerPercent ? { code: existing.offerCode, percent: existing.offerPercent } : null };
+        return { refId: leadRef(existing.id), duplicate: true, offer: existing.offerCode && existing.offerPercent ? { code: existing.offerCode, percent: existing.offerPercent, validUntil: existing.offerExpiresAt?.toISOString() ?? null } : null };
       }
       const message = leadMessage(input);
       const lead = await prisma.lead.create({
@@ -103,7 +103,7 @@ export function prismaAssistantData(): AssistantData {
       });
       const refId = leadRef(lead.id);
       // The offer is only good if it is still inside its time limit right now, when the details arrive.
-      let offer: { code: string; percent: number } | null = null;
+      let offer: { code: string; percent: number; validUntil: Date } | null = null;
       let finalMessage = message;
       if (input.offerId && input.visitorId) {
         offer = await claimOffer(input.offerId, input.visitorId, { id: lead.id, phone: lead.phone }).catch((e) => {
@@ -111,16 +111,16 @@ export function prismaAssistantData(): AssistantData {
           return null;
         });
         if (offer) {
-          finalMessage = `${message}\n${offerNote(offer.percent, offer.code)}`;
+          finalMessage = `${message}\n${offerNote(offer.percent, offer.code, offer.validUntil)}`;
           await prisma.lead
-            .update({ where: { id: lead.id }, data: { offerCode: offer.code, offerPercent: offer.percent, message: finalMessage } })
+            .update({ where: { id: lead.id }, data: { offerCode: offer.code, offerPercent: offer.percent, offerExpiresAt: offer.validUntil, message: finalMessage } })
             .catch((e) => console.error(`[assistant] could not write the offer on the lead: ${e instanceof Error ? e.message : e}`));
         }
       }
       // Neither of these may fail the visitor's request: the lead is already saved.
       if (input.visitorId) await rememberVisitor(input.visitorId, { name: lead.fullName, phone: lead.phone, leadId: lead.id }).catch((e) => console.error(`[assistant] could not remember visitor: ${e instanceof Error ? e.message : e}`));
       await notifyNewLead({ id: lead.id, fullName: lead.fullName, phone: lead.phone, email: lead.email, targetExam: lead.targetExam, message: finalMessage, source: 'AI_ASSISTANT' }, refId);
-      return { refId, duplicate: false, offer };
+      return { refId, duplicate: false, offer: offer ? { code: offer.code, percent: offer.percent, validUntil: offer.validUntil.toISOString() } : null };
     },
     contact: getSiteContact,
     paymentsLive: isRazorpayConfigured,

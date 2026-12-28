@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { formatIst } from '@/lib/assistant/capture';
 
 /**
  * The special offer the chat can make: a code for a few percent off that is good only if the visitor leaves their details
@@ -14,21 +15,27 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I, so a
 export interface OfferConfig {
   enabled: boolean;
   percent: number;
+  /** How long the visitor has, from being shown the offer, to leave their details. */
   minutes: number;
+  /** How long the code is honoured once it has been taken. */
+  validHours: number;
 }
 
 /**
  *   ASSISTANT_OFFER_ENABLED  "0" switches the offer off (default on)
  *   ASSISTANT_OFFER_PERCENT  1 to 5 (default 5; never above 5)
  *   ASSISTANT_OFFER_MINUTES  1 to 30 (default 5)
+ *   ASSISTANT_OFFER_VALID_HOURS  1 to 720: how long a taken code is honoured (default 48)
  */
 export function offerConfig(env: Record<string, string | undefined> = process.env): OfferConfig {
   const pct = Number(env.ASSISTANT_OFFER_PERCENT);
   const min = Number(env.ASSISTANT_OFFER_MINUTES);
+  const hrs = Number(env.ASSISTANT_OFFER_VALID_HOURS);
   return {
     enabled: env.ASSISTANT_OFFER_ENABLED !== '0',
     percent: Number.isFinite(pct) && pct >= 1 ? Math.min(Math.floor(pct), MAX_OFFER_PERCENT) : MAX_OFFER_PERCENT,
     minutes: Number.isFinite(min) && min >= 1 ? Math.min(Math.floor(min), MAX_OFFER_MINUTES) : 5,
+    validHours: Number.isFinite(hrs) && hrs >= 1 ? Math.min(Math.floor(hrs), 720) : 48,
   };
 }
 
@@ -63,7 +70,10 @@ export function secondsLeft(expiresAt: Date, now: Date): number {
 }
 
 /** The line the counsellor sees on the lead. */
-export function offerNote(percent: number, code: string): string {
-  return `Special offer promised in the chat: ${percent}% off, code ${code} (details given within the time limit). Counsellor to honour it when the student enrols.`;
+export function offerNote(percent: number, code: string, validUntil: Date | null = null): string {
+  const until = validUntil ? `, valid until ${formatIst(validUntil)}` : '';
+  return `Special offer promised in the chat: ${percent}% off, code ${code}${until} (details given within the time limit). Counsellor to honour it when the student enrols.`;
 }
+
+export { offerExpired } from '@/lib/offerDeadline';
 

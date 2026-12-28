@@ -10,6 +10,7 @@
  *   MAIL_FROM_ADDRESS    default SMTP_USER
  *   MAIL_REPLY_TO        default MAIL_FROM_ADDRESS
  *   MAIL_ADMIN_TO        comma-separated admin addresses for alerts (default SMTP_USER)
+ *   MAIL_DIGEST_TO       comma-separated addresses for the counsellors' morning leads email (default MAIL_ADMIN_TO)
  *   MAIL_ALLOWLIST       comma-separated. When set, mail goes ONLY to these addresses (test mode).
  *   MAIL_ADMIN_HOURLY_CAP  max admin alert emails per hour (default 60)
  *   SITE_URL             e.g. https://gyanam.in, used for links in emails

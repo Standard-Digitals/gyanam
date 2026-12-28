@@ -72,8 +72,14 @@ export const CAPTURE_COPY: Record<'callback' | 'engage' | 'exit', CaptureCopy> =
   },
 };
 
-export function thanksMessage(first: string, refId: string, offer: { code: string; percent: number } | null = null): string {
-  const code = offer ? ` Your ${offer.percent}% special discount code is ${offer.code}. Tell the counsellor when you enrol and they will apply it.` : '';
+/** A date and time as people in India read it, whatever the server's own clock says: "29 Dec, 6:30 pm". */
+export function formatIst(d: Date): string {
+  return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+}
+
+export function thanksMessage(first: string, refId: string, offer: { code: string; percent: number; validUntil?: string | null } | null = null): string {
+  const until = offer?.validUntil ? ` (valid until ${formatIst(new Date(offer.validUntil))})` : '';
+  const code = offer ? ` Your ${offer.percent}% special discount code is ${offer.code}${until}. Tell the counsellor when you enrol and they will apply it.` : '';
   return `Thanks ${first}! Our counsellor will call you. Your reference is ${refId}.${code} Meanwhile, the free daily quiz (/daily-quiz) and current affairs (/current-affairs) are open for you.`;
 }
 

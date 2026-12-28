@@ -38,6 +38,11 @@ test('the first WhatsApp message says where the lead came from, and only mention
   assert.doesNotMatch(chat, /discount|code/, 'no offer taken, no talk of one');
 
   const withOffer = whatsappMessage({ ...lead, offerCode: 'SAVE-ABC234', offerPercent: 5 }, null);
+  const NOW = new Date('2027-01-10T10:00:00Z');
+  const timed = whatsappMessage({ ...lead, offerCode: 'SAVE-ABC234', offerPercent: 5, offerExpiresAt: '2027-01-12T13:00:00Z' }, 'Meera', NOW);
+  assert.match(timed, /SAVE-ABC234 \(valid until 12 Jan, 6:30 pm\); I will apply it/);
+  const lapsed = whatsappMessage({ ...lead, offerCode: 'SAVE-ABC234', offerPercent: 5, offerExpiresAt: '2027-01-09T13:00:00Z' }, 'Meera', NOW);
+  assert.doesNotMatch(lapsed, /SAVE-ABC234/, 'a code past its deadline is not offered again');
   assert.match(withOffer, /this is a counsellor from Gyanm Academy/);
   assert.match(withOffer, /5% special discount code is SAVE-ABC234; I will apply it when you enrol\./);
 

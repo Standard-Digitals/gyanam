@@ -30,12 +30,14 @@ export async function getOrCreateOffer(visitorId: string, now = new Date()): Pro
 }
 
 /** Take the offer for this lead, if the rules allow. The claim itself is one atomic update, so it cannot be taken twice. */
-export async function claimOffer(offerId: string, visitorId: string, lead: { id: string; phone: string }, now = new Date()): Promise<{ code: string; percent: number } | null> {
+export async function claimOffer(offerId: string, visitorId: string, lead: { id: string; phone: string }, now = new Date()): Promise<{ code: string; percent: number; validUntil: Date } | null> {
   const offer = await prisma.chatOffer.findUnique({ where: { id: offerId } });
   const phoneUsed =
     (await prisma.lead.findFirst({ where: { phone: lead.phone, offerCode: { not: null }, id: { not: lead.id }, createdAt: { gt: new Date(now.getTime() - DAY_MS) } }, select: { id: true } })) !== null;
   if (!offer || !checkClaim(offer, visitorId, now, phoneUsed).ok) return null;
 
   const taken = await prisma.chatOffer.updateMany({ where: { id: offer.id, claimedAt: null, expiresAt: { gt: now } }, data: { claimedAt: now, leadId: lead.id } });
-  return taken.count === 1 ? { code: offer.code, percent: offer.percent } : null;
+  // Once taken, the code is honoured for a set number of hours (48 unless the settings say otherwise).
+  const validUntil = new Date(now.getTime() + offerConfig().validHours * 60 * 60 * 1000);
+  return taken.count === 1 ? { code: offer.code, percent: offer.percent, validUntil } : null;
 }

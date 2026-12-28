@@ -28,6 +28,7 @@ export default async function AdminLeadsPage() {
           consentChannels: l.consentChannels,
           offerCode: l.offerCode,
           offerPercent: l.offerPercent,
+          offerExpiresAt: l.offerExpiresAt ? l.offerExpiresAt.toISOString() : null,
           createdAt: l.createdAt.toISOString(),
         }))}
       />

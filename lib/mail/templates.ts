@@ -148,6 +148,35 @@ export function enrollmentReceipt(d: { studentName: string; courseTitle: string;
   };
 }
 
+// ---------------------------------------------------------------- the morning digest for counsellors
+
+export interface DigestRow { fullName: string; phone: string; targetExam: string | null; assignedTo: string | null; note: string }
+export interface DigestData { dueFollowUps: DigestRow[]; newLeads: DigestRow[]; offersLapsingSoon: DigestRow[]; day: string }
+
+function digestSection(title: string, items: DigestRow[], limit = 15): { html: string; text: string } {
+  if (items.length === 0) return { html: '', text: '' };
+  const shown = items.slice(0, limit);
+  const more = items.length > limit ? `and ${items.length - limit} more in the admin` : '';
+  const line = (r: DigestRow) => `${oneLine(r.fullName, 50)} · ${oneLine(r.phone, 20)}${r.targetExam ? ` · ${oneLine(r.targetExam, 40)}` : ''}${r.assignedTo ? ` · ${oneLine(r.assignedTo, 40)}` : ' · unassigned'}${r.note ? ` · ${oneLine(r.note, 60)}` : ''}`;
+  const html = `<h3 style="margin:18px 0 6px;font-size:15px;">${esc(title)} (${items.length})</h3><ul style="margin:0;padding-left:18px;">${shown.map((r) => `<li style="margin:3px 0;">${esc(line(r))}</li>`).join('')}${more ? `<li style="margin:3px 0;color:#667085;">${esc(more)}</li>` : ''}</ul>`;
+  const text = `${title} (${items.length})\n${shown.map((r) => `- ${line(r)}`).join('\n')}${more ? `\n- ${more}` : ''}`;
+  return { html, text };
+}
+
+export function adminLeadsDigest(d: DigestData, siteUrl: string): RenderedMail {
+  const sections = [digestSection('Follow-ups due today or overdue', d.dueFollowUps), digestSection('New leads in the last 24 hours', d.newLeads), digestSection('5% codes that lapse within 24 hours', d.offersLapsingSoon)];
+  const link = `${siteUrl}/admin/leads`;
+  const parts: string[] = [];
+  if (d.dueFollowUps.length) parts.push(`${d.dueFollowUps.length} follow-up${d.dueFollowUps.length === 1 ? '' : 's'} due`);
+  if (d.newLeads.length) parts.push(`${d.newLeads.length} new`);
+  if (d.offersLapsingSoon.length) parts.push(`${d.offersLapsingSoon.length} code${d.offersLapsingSoon.length === 1 ? '' : 's'} lapsing`);
+  return {
+    subject: `Leads for ${oneLine(d.day, 12)}: ${parts.join(', ')}`,
+    html: shell('Leads for today', `${sections.map((x) => x.html).join('')}<p style="margin-top:18px;"><a href="${esc(link)}" style="color:#C12223;">Open leads in admin</a></p>`, ADMIN_FOOTER),
+    text: `Leads for ${d.day}\n\n${sections.map((x) => x.text).filter(Boolean).join('\n\n')}\n\nOpen: ${link}`,
+  };
+}
+
 export function testMail(): RenderedMail {
   return {
     subject: 'GYANAM test email',

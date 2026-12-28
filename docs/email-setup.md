@@ -59,6 +59,25 @@ Call it every minute from the server's crontab (`crontab -e`):
 
 The same call deletes SENT and SKIPPED rows older than 90 days (they contain student details).
 
+## The counsellors' morning email
+
+Every morning one email lists the follow-ups due today or overdue, the leads of the last 24 hours, and the 5% codes that
+lapse within 24 hours. A day with nothing to report sends nothing, and it is sent at most once a day to each address.
+
+1. In `.env`: `MAIL_DIGEST_TO=gyanm.college@gmail.com` (comma-separated for more; without it the admin alert addresses are used).
+2. Add a second line to the server's crontab (`crontab -e`), next to the mail retry line, using the same port and secret.
+   9:00 am India is 03:30 UTC. Check the server's zone first with `timedatectl | grep "Time zone"`; if it already says
+   Asia/Kolkata use `0 9` instead of `30 3`.
+
+```
+30 3 * * * curl -s -H "Authorization: Bearer YOUR_CRON_SECRET" http://127.0.0.1:3000/api/cron/leads-digest > /dev/null
+```
+
+3. To try it now: run the same curl without the `> /dev/null`. It answers with how many leads it found, and who it was
+   queued for, or "nothing to report".
+
+A 5% code taken in the chat is honoured for 48 hours (`ASSISTANT_OFFER_VALID_HOURS`).
+
 ## Looking at what happened
 
 ```sql
