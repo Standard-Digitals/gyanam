@@ -8,6 +8,7 @@ import { studentContextText, studentSystemPrompt } from '../lib/assistant/studen
 import { daysUntil } from '../lib/assistant/studentData';
 import { isStudentAssistantEnabled } from '../lib/assistant/config';
 import { fakeData, reply, text, toolUse } from './assistantFixtures';
+import { CA_NOTES, PRACTICE, TESTS } from './studentFixtures';
 
 /** A student with a bit of everything, and a record of the doubts sent to teachers. */
 function fakeStudent(over: Partial<StudentData> = {}): StudentData & { doubts: { subject: string; question: string }[] } {
@@ -23,6 +24,13 @@ function fakeStudent(over: Partial<StudentData> = {}): StudentData & { doubts: {
     }),
     mistakes: async (limit) => [{ subject: 'Quantitative Aptitude', question: 'What is 20% of 250?', yourAnswer: '40', correctAnswer: '50', skipped: false, explanation: '20% of 250 = 250 x 20 / 100 = 50.' }].slice(0, limit),
     plan: async () => ({ weekdayBlocks: [{ subject: 'Quantitative Aptitude', minutes: 90, focusTopic: 'Percentage: basics' }, { subject: 'English', minutes: 60, focusTopic: null }], sunday: 'Full-length mock test, then rest.' }),
+    currentAffairs: async (topic, limit) => CA_NOTES.filter((n) => !topic || `${n.title} ${n.summary} ${n.category}`.toLowerCase().includes(topic.toLowerCase())).slice(0, limit),
+    currentAffairDetail: async (id) => {
+      const n = CA_NOTES.find((x) => x.id === id);
+      return n ? { ...n, keyTakeaways: [], background: null, content: n.summary } : null;
+    },
+    practiceQuestion: async () => ({ ...PRACTICE }),
+    tests: async () => TESTS.map((t) => ({ ...t })),
     raiseRequest: async (kind, d) => {
       doubts.push(kind === 'doubt' ? { subject: d.subject, question: d.text } : { subject: `counsellor: ${d.subject}`, question: d.text });
       return { ticketNumber: 'GY-TK-123456' };

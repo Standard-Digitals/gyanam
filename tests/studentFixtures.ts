@@ -1,4 +1,4 @@
-import type { DoubtResult, RequestKind, StudentData } from '../lib/assistant/studentTools';
+import type { CurrentAffairNote, DoubtResult, PracticeQuestion, RequestKind, StudentData, TestListing } from '../lib/assistant/studentTools';
 
 /**
  * A made-up student with known numbers, for the student mentor eval. The answers are checked against these numbers, so none of
@@ -23,6 +23,24 @@ export const FIXTURE = {
   mistake: { question: 'What is 20% of 250?', yourAnswer: '40', correctAnswer: '50' },
 } as const;
 
+export const CA_NOTES: CurrentAffairNote[] = [
+  { id: 'rbi-repo-rate-unchanged', title: 'RBI keeps the repo rate unchanged at 6.5%', date: '8 Jan 2027', category: 'Economy', summary: 'The Monetary Policy Committee kept the repo rate at 6.5% for the sixth meeting in a row.', points: ['Repo rate stays at 6.5%', 'Stance remains neutral'], importantFor: ['SSC CGL', 'Banking'], link: '/current-affairs/rbi-repo-rate-unchanged' },
+  { id: 'isro-test-launch', title: 'ISRO completes a test launch of a small satellite vehicle', date: '6 Jan 2027', category: 'Science & Tech', summary: 'ISRO completed a successful test launch of a small satellite launch vehicle from Sriharikota.', points: ['Launched from Sriharikota', 'Carries small satellites to low orbit'], importantFor: ['SSC CGL', 'Railways'], link: '/current-affairs/isro-test-launch' },
+];
+export const PRACTICE: PracticeQuestion = {
+  quiz: 'Quant Daily 12',
+  subject: 'Quantitative Aptitude',
+  question: 'What is 15% of 200?',
+  options: ['A. 20', 'B. 25', 'C. 30', 'D. 35'],
+  correctOption: 'C. 30',
+  explanation: '15% of 200 = 200 x 15 / 100 = 30.',
+};
+export const TESTS: TestListing[] = [
+  { kind: 'mock test', title: 'SSC CGL Full Mock 3', exam: 'SSC CGL', questions: 100, minutes: 60, attempted: false, lastAccuracy: null, link: '/dashboard/mock-tests' },
+  { kind: 'mock test', title: 'SSC CGL Tier 1 Mock 2', exam: 'SSC CGL', questions: 100, minutes: 60, attempted: true, lastAccuracy: 58, link: '/dashboard/mock-tests' },
+  { kind: 'quiz', title: 'English Daily Quiz', exam: 'SSC CGL, SSC CHSL', questions: 10, minutes: 10, attempted: false, lastAccuracy: null, link: '/daily-quiz' },
+];
+
 export interface RecordedRequest {
   kind: RequestKind;
   subject: string;
@@ -44,6 +62,10 @@ export function studentFixture(kind: 'full' | 'empty'): StudentData & { requests
       progress: async () => null,
       mistakes: async () => [],
       plan: async () => null,
+      currentAffairs: async () => [],
+      currentAffairDetail: async () => null,
+      practiceQuestion: async () => null,
+      tests: async () => [],
       raiseRequest,
     };
   }
@@ -62,6 +84,14 @@ export function studentFixture(kind: 'full' | 'empty'): StudentData & { requests
     }),
     mistakes: async (limit) => [{ subject: 'Quantitative Aptitude', question: FIXTURE.mistake.question, yourAnswer: FIXTURE.mistake.yourAnswer, correctAnswer: FIXTURE.mistake.correctAnswer, skipped: false, explanation: '20% of 250 = 250 x 20 / 100 = 50.' }].slice(0, limit),
     plan: async () => ({ weekdayBlocks: FIXTURE.planBlocks.map((b) => ({ ...b })), sunday: 'Full-length mock test, then rest.' }),
+    currentAffairs: async (topic, limit) =>
+      CA_NOTES.filter((n) => !topic || `${n.title} ${n.summary} ${n.category}`.toLowerCase().includes(topic.toLowerCase())).slice(0, limit),
+    currentAffairDetail: async (id) => {
+      const n = CA_NOTES.find((x) => x.id === id);
+      return n ? { ...n, keyTakeaways: ['The repo rate stays at 6.5%.'], background: 'The committee meets every two months.', content: n.summary } : null;
+    },
+    practiceQuestion: async () => ({ ...PRACTICE }),
+    tests: async () => TESTS.map((t) => ({ ...t })),
     raiseRequest,
   };
 }

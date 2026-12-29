@@ -65,6 +65,12 @@ chat history remembering it. Tick a box and commit whenever a phase ships.
 All 5 phases from the ChatGPT reference are shipped. Nothing queued right now from that reference —
 see the audit-driven items below for what's next.
 
+## New Claude study mentor (STUDENT_ASSISTANT=on), Chat tab
+
+- [x] Reads the signed-in student's own profile, courses, progress, mistakes and plan; sends doubts to teachers and requests to counsellors as tickets (30/30 eval).
+- [x] **Current affairs, practice questions and test series** (2026-12-29): `get_current_affairs`, `get_current_affair_detail` (the site's own notes, never from memory), `get_practice_question` (one MCQ from the quiz bank, answer kept back until the student replies), `list_my_tests` (mock tests and quizzes, taken or not, last accuracy). Links to site pages show as links in the chat. No schema change. Eval: 8 new scenarios (st-ca, st-qz, st-test).
+- [ ] Course-content answers (lesson text is not stored yet), a study-plan engine, reminders (needs an email/SMS decision).
+
 ## Chatbot audit (2026-10-28)
 
 Ran a full expert-style audit of the chat dispatcher (`sendChatMessage` in `lib/data/aiMentor.ts`)

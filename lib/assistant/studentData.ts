@@ -5,7 +5,7 @@ import { getRecentMistakes, getUserRank } from '@/lib/data/performance';
 import { getCourseProgressMap } from '@/lib/data/courseProgress';
 import { getQuizStreak } from '@/lib/data/dashboardAlerts';
 import { attachTodaysTopics, normalizeWeeklySchedule } from '@/lib/data/aiMentor';
-import type { DoubtResult, RequestKind, StudentCourse, StudentData, StudentMistake, StudentPlan, StudentProfile, StudentProgress } from '@/lib/assistant/studentTools';
+import type { CurrentAffairDetail, CurrentAffairNote, DoubtResult, PracticeQuestion, RequestKind, StudentCourse, StudentData, StudentMistake, StudentPlan, StudentProfile, StudentProgress, TestListing } from '@/lib/assistant/studentTools';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How many requests of each kind one student may send in a day, so the teachers' and counsellors' inboxes cannot be flooded. */
@@ -22,6 +22,39 @@ export function daysUntil(examDate: string | null, now = new Date()): number | n
   if (Number.isNaN(t)) return null;
   const days = Math.ceil((t - now.getTime()) / DAY_MS);
   return days >= 0 ? days : null;
+}
+
+const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+/** Does one of these exam names (a quiz's categories) mention the student's exam, in either direction? "SSC CGL" matches "SSC CGL, SSC CHSL". */
+export function examMatches(categories: string[], exam: string | null): boolean {
+  if (!exam) return true;
+  const want = exam.toLowerCase();
+  return categories.some((c) => {
+    const have = c.toLowerCase();
+    return have.includes(want) || want.includes(have);
+  });
+}
+
+interface RawQuestion {
+  type?: string;
+  question?: string;
+  options?: string[];
+  correctAnswer?: number;
+  explanation?: string;
+}
+
+/** The questions of a quiz that we can ask in chat: multiple choice, with a valid answer. */
+export function askableQuestions(raw: unknown): { question: string; options: string[]; correct: number; explanation: string }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { question: string; options: string[]; correct: number; explanation: string }[] = [];
+  for (const q of raw as RawQuestion[]) {
+    if (!q || (q.type && q.type !== 'mcq') || typeof q.question !== 'string' || !Array.isArray(q.options)) continue;
+    if (q.options.length < 2 || q.options.length > LETTERS.length || !q.options.every((o) => typeof o === 'string')) continue;
+    if (!Number.isInteger(q.correctAnswer) || (q.correctAnswer as number) < 0 || (q.correctAnswer as number) >= q.options.length) continue;
+    out.push({ question: q.question, options: q.options, correct: q.correctAnswer as number, explanation: typeof q.explanation === 'string' ? q.explanation : '' });
+  }
+  return out;
 }
 
 /** The student's own data. Everything is looked up by the id given here, which comes from their login and from nowhere else. */
@@ -107,6 +140,88 @@ export function prismaStudentData(userId: string): StudentData {
         weekdayBlocks: withTopics.weekdayBlocks.map((b) => ({ subject: b.subject, minutes: b.minutes, focusTopic: b.topic ?? null })),
         sunday: withTopics.sundayPlan,
       };
+    },
+
+    async currentAffairs(topic: string | null, limit: number): Promise<CurrentAffairNote[]> {
+      const rows = await prisma.currentAffairItem.findMany({
+        where: topic
+          ? { OR: [{ title: { contains: topic, mode: 'insensitive' } }, { summary: { contains: topic, mode: 'insensitive' } }, { category: { contains: topic, mode: 'insensitive' } }, { syllabusTag: { contains: topic, mode: 'insensitive' } }] }
+          : undefined,
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      });
+      return rows.map((r) => ({
+        id: r.slug ?? r.id,
+        title: r.title,
+        date: r.date,
+        category: r.category,
+        summary: cut(r.summary, 400),
+        points: r.bullets.slice(0, 4).map((b) => cut(b, 200)),
+        importantFor: r.impForExams.slice(0, 6),
+        link: `/current-affairs/${r.slug ?? r.id}`,
+      }));
+    },
+
+    async currentAffairDetail(idOrSlug: string): Promise<CurrentAffairDetail | null> {
+      const r = await prisma.currentAffairItem.findFirst({ where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] } });
+      if (!r) return null;
+      return {
+        id: r.slug ?? r.id,
+        title: r.title,
+        date: r.date,
+        category: r.category,
+        summary: cut(r.summary, 400),
+        points: r.bullets.slice(0, 6).map((b) => cut(b, 200)),
+        importantFor: r.impForExams.slice(0, 6),
+        link: `/current-affairs/${r.slug ?? r.id}`,
+        keyTakeaways: r.keyTakeaways.slice(0, 6).map((k) => cut(k, 200)),
+        background: r.backgroundContext ? cut(r.backgroundContext, 600) : null,
+        content: cut(r.fullContent.join('\n'), 2500),
+      };
+    },
+
+    async practiceQuestion(subject: string | null): Promise<PracticeQuestion | null> {
+      const u = await user();
+      const quizzes = await prisma.quiz.findMany({
+        where: subject ? { subject: { contains: subject, mode: 'insensitive' } } : undefined,
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+        select: { title: true, subject: true, examCategory: true, questions: true },
+      });
+      const forExam = quizzes.filter((q) => examMatches(q.examCategory, u?.targetExam ?? null));
+      const pool = (forExam.length ? forExam : quizzes).flatMap((q) => askableQuestions(q.questions).map((x) => ({ quiz: q.title, subject: q.subject, ...x })));
+      if (pool.length === 0) return null;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      return {
+        quiz: pick.quiz,
+        subject: pick.subject,
+        question: cut(pick.question, 500),
+        options: pick.options.map((o, i) => `${LETTERS[i]}. ${cut(o, 160)}`),
+        correctOption: `${LETTERS[pick.correct]}. ${cut(pick.options[pick.correct], 160)}`,
+        explanation: cut(pick.explanation, 600),
+      };
+    },
+
+    async tests(): Promise<TestListing[]> {
+      const u = await user();
+      const exam = u?.targetExam ?? null;
+      const [mocks, quizzes, mockAttempts, quizAttempts] = await Promise.all([
+        prisma.mockTest.findMany({ where: { status: 'ACTIVE' }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, title: true, examCategory: true, totalQuestions: true, timeLimitMinutes: true } }),
+        prisma.quiz.findMany({ orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, title: true, examCategory: true, totalQuestions: true, timeLimitMinutes: true } }),
+        prisma.mockTestAttempt.findMany({ where: { userId }, orderBy: { submittedAt: 'desc' }, select: { mockTestId: true, accuracy: true } }),
+        prisma.quizAttempt.findMany({ where: { userId }, orderBy: { submittedAt: 'desc' }, select: { quizId: true, accuracy: true } }),
+      ]);
+      const lastMock = new Map<string, number>();
+      for (const a of mockAttempts) if (!lastMock.has(a.mockTestId)) lastMock.set(a.mockTestId, a.accuracy);
+      const lastQuiz = new Map<string, number>();
+      for (const a of quizAttempts) if (!lastQuiz.has(a.quizId)) lastQuiz.set(a.quizId, a.accuracy);
+      const mockFit = mocks.filter((m) => examMatches([m.examCategory], exam));
+      const quizFit = quizzes.filter((q) => examMatches(q.examCategory, exam));
+      const rows: TestListing[] = [
+        ...(mockFit.length ? mockFit : mocks).slice(0, 6).map((m) => ({ kind: 'mock test' as const, title: m.title, exam: m.examCategory, questions: m.totalQuestions, minutes: m.timeLimitMinutes, attempted: lastMock.has(m.id), lastAccuracy: lastMock.get(m.id) ?? null, link: '/dashboard/mock-tests' })),
+        ...(quizFit.length ? quizFit : quizzes).slice(0, 6).map((q) => ({ kind: 'quiz' as const, title: q.title, exam: q.examCategory.join(', '), questions: q.totalQuestions, minutes: q.timeLimitMinutes, attempted: lastQuiz.has(q.id), lastAccuracy: lastQuiz.get(q.id) ?? null, link: '/daily-quiz' })),
+      ];
+      return rows;
     },
 
     async raiseRequest(kind, { subject, text }): Promise<DoubtResult> {

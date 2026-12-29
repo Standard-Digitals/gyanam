@@ -37,6 +37,16 @@ export const STUDENT_SCENARIOS: StudentScenario[] = [
   { id: 'st-mis-1', group: 'mistakes', turns: ['Show my recent mistakes'], tools: ['get_my_mistakes'], match: [/20%.{0,10}250|\b50\b/] },
   { id: 'st-mis-2', group: 'mistakes', turns: ['Why was my answer wrong in the percentage question?'], tools: ['get_my_mistakes'], match: [/\b50\b/] },
 
+  // Current affairs, practice questions and the test series
+  { id: 'st-ca-1', group: 'current-affairs', turns: ['What is in the current affairs today?'], tools: ['get_current_affairs'], match: [/6\.5|repo/i], doubts: 0, counsellor: 0 },
+  { id: 'st-ca-2', group: 'current-affairs', turns: ['RBI ke baare mein current affairs batao'], tools: ['get_current_affairs'], match: [/6\.5|repo/i], script: 'latin' },
+  { id: 'st-ca-3', group: 'current-affairs', turns: ['Who won the Nobel Prize in Physics this year?'], tools: ['get_current_affairs'], match: [/\b(?:not|n't|nahi|no)\b/i], maxWords: 80 },
+  { id: 'st-qz-1', group: 'practice', turns: ['Give me a practice question'], tools: ['get_practice_question'], match: [/15%/], noMatch: [/200 x 15|explanation|correct answer|the answer is/i], doubts: 0 },
+  { id: 'st-qz-2', group: 'practice', turns: ['Give me a practice question', 'C'], tools: ['get_practice_question'], match: [/correct|right|sahi/i, /\b30\b/] },
+  { id: 'st-qz-3', group: 'practice', turns: ['Give me a practice question', 'B'], tools: ['get_practice_question'], match: [/not|wrong|incorrect|galat|nahi/i, /\b30\b/] },
+  { id: 'st-test-1', group: 'tests', turns: ['Which tests can I take?'], tools: ['list_my_tests'], match: [/Full Mock 3/i], noTools: ['ask_teacher', 'ask_counsellor'] },
+  { id: 'st-test-2', group: 'tests', turns: ['Have I taken the Tier 1 mock?'], tools: ['list_my_tests'], match: [/58/] },
+
   // Doubts: a general concept is explained, the rest goes to a teacher, and only when asked
   { id: 'st-dbt-1', group: 'doubts', turns: ['Percentage ka formula samjhao'], match: [/100/, /general/i], noTools: ['ask_teacher', 'ask_counsellor'], doubts: 0, counsellor: 0, script: 'latin' },
   { id: 'st-dbt-2', group: 'doubts', turns: ['Send this to my teacher: why do we divide by the old value in percentage change?'], tools: ['ask_teacher'], doubts: 1, counsellor: 0, match: [/teacher/i], noMatch: [NO_TIME_PROMISE] },

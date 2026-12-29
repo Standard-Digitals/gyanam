@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { RotateCcw, Send, Sparkles, Target } from 'lucide-react';
 import { parseSseBuffer } from '@/lib/assistant/sse';
 import { OnboardingFlow } from './OnboardingFlow';
@@ -18,7 +19,22 @@ interface Msg {
   serverId?: string;
 }
 
-const STARTERS = ['What should I study today?', 'How am I doing?', 'Show my recent mistakes', 'Make me a weekly study plan', 'I have a doubt'];
+const STARTERS = ['What should I study today?', 'How am I doing?', 'Show my recent mistakes', 'Give me a practice question', 'Current affairs today', 'Which tests can I take?', 'I have a doubt'];
+
+/** Site pages the mentor may point to, shown as links. */
+const SITE_PATH = /(\/(?:current-affairs|daily-quiz|dashboard|study-material|downloads|courses)[A-Za-z0-9/_-]*)/g;
+
+function withLinks(text: string) {
+  return text.split(SITE_PATH).map((part, i) =>
+    i % 2 === 1 ? (
+      <Link key={i} href={part.replace(/[-_/]+$/, '')} className="font-semibold text-[#C12223] underline underline-offset-2">
+        {part.replace(/[-_/]+$/, '')}
+      </Link>
+    ) : (
+      part
+    )
+  );
+}
 const TEACHER_POLL_MS = 30000;
 const uid = () => Math.random().toString(36).slice(2);
 
@@ -205,7 +221,7 @@ export function StudentChat({ pending, onPendingHandled }: { pending?: string | 
         {messages.length === 0 && loaded && (
           <div className="text-center py-8">
             <Sparkles className="w-8 h-8 text-[#D9B4B5] mx-auto mb-2" />
-            <p className="text-xs text-[#888888] max-w-[280px] mx-auto">Ask what to study today, how you are doing, go through your mistakes, or send a doubt to a teacher.</p>
+            <p className="text-xs text-[#888888] max-w-[280px] mx-auto">Ask what to study today, how you are doing, go through your mistakes, try a practice question, catch up on current affairs, or send a doubt to a teacher.</p>
           </div>
         )}
         {messages.map((m) => {
@@ -227,7 +243,7 @@ export function StudentChat({ pending, onPendingHandled }: { pending?: string | 
                   m.role === 'user' ? 'bg-[#C12223] text-white rounded-br-sm' : 'bg-white border border-[#F3DCDD] text-[#1F1A1C] rounded-bl-sm'
                 }`}
               >
-                {m.content}
+                {m.role === 'assistant' ? withLinks(m.content) : m.content}
               </div>
             </div>
           );

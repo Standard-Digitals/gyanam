@@ -53,6 +53,44 @@ export interface StudentPlan {
   sunday: string;
 }
 
+export interface CurrentAffairNote {
+  id: string;
+  title: string;
+  date: string;
+  category: string;
+  summary: string;
+  points: string[];
+  importantFor: string[];
+  link: string;
+}
+
+export interface CurrentAffairDetail extends CurrentAffairNote {
+  keyTakeaways: string[];
+  background: string | null;
+  content: string;
+}
+
+export interface PracticeQuestion {
+  quiz: string;
+  subject: string;
+  question: string;
+  /** Already lettered: "A. ...". */
+  options: string[];
+  correctOption: string;
+  explanation: string;
+}
+
+export interface TestListing {
+  kind: 'mock test' | 'quiz';
+  title: string;
+  exam: string;
+  questions: number;
+  minutes: number;
+  attempted: boolean;
+  lastAccuracy: number | null;
+  link: string;
+}
+
 export type DoubtResult = { ticketNumber: string } | { limited: true };
 
 export type RequestKind = 'doubt' | 'counsellor';
@@ -64,6 +102,13 @@ export interface StudentData {
   progress(): Promise<StudentProgress | null>;
   mistakes(limit: number): Promise<StudentMistake[]>;
   plan(): Promise<StudentPlan | null>;
+  /** The newest current-affairs notes, or the ones about a topic. Public site content, the same for every student. */
+  currentAffairs(topic: string | null, limit: number): Promise<CurrentAffairNote[]>;
+  currentAffairDetail(idOrSlug: string): Promise<CurrentAffairDetail | null>;
+  /** One question from the quiz bank, for the student's exam if there is one. */
+  practiceQuestion(subject: string | null): Promise<PracticeQuestion | null>;
+  /** The mock tests (our test series) and quizzes open to them, with whether they have taken each. */
+  tests(): Promise<TestListing[]>;
   /** A doubt for a teacher, or (kind 'counsellor') a request for the counsellors: which course, fees, a batch, a payment. */
   raiseRequest(kind: RequestKind, input: { subject: string; text: string }): Promise<DoubtResult>;
 }
@@ -129,6 +174,59 @@ export function buildStudentTools(): AssistantTool[] {
       async run(_args, ctx) {
         const plan = await student(ctx).plan();
         return { text: json(plan ?? { hasPlan: false, note: 'They have no saved study plan yet.' }) };
+      },
+    },
+    {
+      name: 'get_current_affairs',
+      statusLabel: 'Looking at our current affairs notes…',
+      description:
+        "Gyanm's own current-affairs notes: the newest ones, or the ones about a topic (for example 'RBI', 'sports', 'defence'). Each has a short summary, key points, which exams it matters for and a link. " +
+        'Use for ANY question about news, recent events, appointments, awards, schemes or "current affairs today". Never answer those from memory: you may be out of date.',
+      inputSchema: obj({
+        topic: { type: 'string', description: 'A word or two to look for in the title, summary or category. Leave out for the newest notes.' },
+        limit: { type: 'integer', description: 'How many notes, 1 to 5 (default 3).' },
+      }),
+      schema: z.object({ topic: z.string().trim().max(60).optional(), limit: z.number().int().min(1).max(5).optional() }),
+      async run(args, ctx) {
+        const notes = await student(ctx).currentAffairs(typeof args.topic === 'string' && args.topic ? args.topic : null, (args.limit as number | undefined) ?? 3);
+        return { text: json(notes.length ? { notes } : { notes: [], note: 'Our notes have nothing on this. Say so plainly; do not fill the gap from memory.' }) };
+      },
+    },
+    {
+      name: 'get_current_affair_detail',
+      statusLabel: 'Opening the full note…',
+      description: 'The full current-affairs note: key takeaways, background and the main text. Use when the student wants more on one note you already found (pass its note name from get_current_affairs).',
+      inputSchema: obj({ note: str('The id of the note as get_current_affairs gave it.') }, ['note']),
+      schema: z.object({ note: z.string().trim().min(1).max(80) }),
+      async run(args, ctx) {
+        const detail = await student(ctx).currentAffairDetail(String(args.note));
+        return detail ? { text: json(detail) } : { text: json({ error: 'No such note. Use a note from get_current_affairs.' }), isError: true };
+      },
+    },
+    {
+      name: 'get_practice_question',
+      statusLabel: 'Picking a practice question…',
+      description:
+        'One multiple-choice question from our quiz bank, for their exam when they have one. The answer is in the result so that you can check theirs: show ONLY the question and its options, and keep the answer and explanation back until they reply. ' +
+        'Use when they ask for a question, a quiz or practice. Call it again for another question.',
+      inputSchema: obj({ subject: { type: 'string', description: "A subject to practise, for example 'Quantitative Aptitude' or 'English'. Leave out for any." } }),
+      schema: z.object({ subject: z.string().trim().max(60).optional() }),
+      async run(args, ctx) {
+        const q = await student(ctx).practiceQuestion(typeof args.subject === 'string' && args.subject ? args.subject : null);
+        if (!q) return { text: json({ available: false, note: 'There is no practice question for that right now. Say so, and suggest a quiz from list_my_tests.' }) };
+        return { text: json({ ...q, note: 'Show only the question and the options. Do not reveal correctOption, a hint that gives it away, or the explanation until the student answers. Then say whether they were right, give the right option and the explanation in your own words, and offer another.' }) };
+      },
+    },
+    {
+      name: 'list_my_tests',
+      statusLabel: 'Checking the tests open to you…',
+      description:
+        'The mock tests (our test series) and the quizzes open to this student, with how many questions, the time, whether they have taken it and their accuracy on it. Use for "which tests can I take", "test series", "what should I attempt next", "have I taken the mock". Mock tests open from the dashboard.',
+      inputSchema: obj({}),
+      schema: z.object({}),
+      async run(_args, ctx) {
+        const tests = await student(ctx).tests();
+        return { text: json(tests.length ? { tests } : { tests: [], note: 'No tests are open for their exam right now.' }) };
       },
     },
     {
