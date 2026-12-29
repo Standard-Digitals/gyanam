@@ -85,6 +85,9 @@ model Lead {
   courseSlug     String? // the course the visitor was looking at in the chat
   courseTitle    String?
   emailOptOutAt  DateTime? // the lead pressed Unsubscribe in a follow-up email: no more follow-up emails
+  aiSummary      String? // a short note on what the visitor wanted, written from their chat for the counsellor
+  aiInterest     String? // HOT | WARM | COLD, the model's reading of how ready they are
+  aiSummaryAt    DateTime?
   createdAt  DateTime   @default(now())
 
   @@index([createdAt])

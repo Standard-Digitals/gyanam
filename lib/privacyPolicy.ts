@@ -4,7 +4,7 @@
  * page uses the academy name, email and phone from the admin settings, and the owners add anything further themselves.
  */
 
-export const POLICY_UPDATED = '28 December 2026';
+export const POLICY_UPDATED = '29 December 2026';
 
 export interface PolicySection {
   id: string;
@@ -57,7 +57,7 @@ export function privacySections(c: PolicyContact): PolicySection[] {
       paragraphs: [
         'To write its replies, what you type in the chat is sent to an AI service provider (Anthropic). The assistant can make mistakes, so please check important details such as fees and batch dates with our team.',
         'Please do not type passwords, OTPs, card numbers or other sensitive details in the chat. The assistant will never ask for them.',
-        'Chats are saved so that we can follow up with you and improve our service. A member of our team may read them.',
+        'Chats are saved so that we can follow up with you and improve our service. A member of our team may read them. If you share your details, the AI also writes a short note from your chat, so our counsellor knows what you were looking for when they call.',
       ],
     },
     {
@@ -90,7 +90,7 @@ export function privacySections(c: PolicyContact): PolicySection[] {
       id: 'keep',
       title: 'How long we keep it',
       paragraphs: [
-        'We keep your details while we are following up on your enquiry, for as long as you are a student with us, and for as long as the law requires us to keep account and payment records. When you ask us to delete your details, we delete them unless the law requires us to keep them.',
+        'Chats with our assistant are deleted 90 days after the last message; the short note written for our counsellor stays with your enquiry. We keep your details while we are following up on your enquiry, for as long as you are a student with us, and for as long as the law requires us to keep account and payment records. When you ask us to delete your details, we delete them unless the law requires us to keep them.',
       ],
     },
     {

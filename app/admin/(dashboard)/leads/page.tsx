@@ -51,6 +51,8 @@ export default async function AdminLeadsPage() {
           offerExpiresAt: l.offerExpiresAt ? l.offerExpiresAt.toISOString() : null,
           courseTitle: l.courseTitle,
           emailOptOut: l.emailOptOutAt !== null,
+          hasChat: l.conversationId !== null,
+          aiInterest: l.aiInterest,
           createdAt: l.createdAt.toISOString(),
         }))}
       />

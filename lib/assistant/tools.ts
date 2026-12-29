@@ -47,6 +47,8 @@ export interface AssistantData {
   paymentsLive(): boolean;
   /** Adds a line to the lead this visitor already left, so the team knows what else they asked for. False if there is none. */
   noteForVisitorLead?(visitorId: string, note: string): Promise<boolean>;
+  /** A call-back request from a visitor who already left their details: it goes on their existing lead, with the number we hold. Null if there is no lead. */
+  callbackForKnownLead?(visitorId: string, input: { note: string | null; targetExam: string | null }): Promise<{ refId: string } | null>;
 }
 
 export interface ToolContext {
@@ -436,7 +438,7 @@ export function buildTools(): AssistantTool[] {
       statusLabel: 'Passing your details to the team…',
       description:
         'Ask the team to call this visitor back. Only call it after the visitor has given their name and 10-digit mobile number AND agreed that the team may contact them (set consent true only then). ' +
-        'Never ask for more than name, mobile, exam.',
+        'Never ask for more than name, mobile, exam. If the visitor has ALREADY shared their details (your context says so), do not ask for them again: once they agree that the team may call them on the number they shared, call this with consent true and leave name and phone out.',
       inputSchema: obj(
         {
           name: str('Visitor\'s name.'),
@@ -445,13 +447,23 @@ export function buildTools(): AssistantTool[] {
           note: str('One line on what they want, e.g. "wants fees for SSC CGL batch".'),
           consent: { type: 'boolean', description: 'True only if the visitor agreed to be contacted.' },
         },
-        ['name', 'phone', 'consent']
+        ['consent']
       ),
-      schema: z.object({ name: z.string(), phone: z.string(), target_exam: z.string().optional(), note: z.string().optional(), consent: z.boolean() }),
+      schema: z.object({ name: z.string().optional(), phone: z.string().optional(), target_exam: z.string().optional(), note: z.string().optional(), consent: z.boolean() }),
       async run(args, ctx) {
         if (args.consent !== true) return { text: json({ saved: false, reason: 'The visitor has not agreed to be contacted. Ask first.' }), isError: true };
-        const name = String(args.name).trim();
-        const phone = lastTen(String(args.phone));
+        // Someone who already left their details is not asked again: the call goes on their lead, to the number we hold (the model never sees it).
+        if (ctx.hasLead && ctx.visitorId && ctx.data.callbackForKnownLead && !args.phone) {
+          const known = await ctx.data.callbackForKnownLead(ctx.visitorId, { note: typeof args.note === 'string' ? args.note.slice(0, 300) : null, targetExam: typeof args.target_exam === 'string' ? args.target_exam.slice(0, 80) : null }).catch(() => null);
+          if (known) {
+            return {
+              text: json({ saved: true, reference: known.refId, note: 'The team has their request and will call the number they shared earlier. Tell them so; do not promise a time and do not ask for their number.' }),
+              record: `Saved the visitor's callback request on their existing details, reference ${known.refId}.`,
+            };
+          }
+        }
+        const name = String(args.name ?? '').trim();
+        const phone = lastTen(String(args.phone ?? ''));
         if (name.length < 2) return { text: json({ saved: false, reason: 'Need the visitor\'s name.' }), isError: true };
         if (!/^[6-9]\d{9}$/.test(phone)) return { text: json({ saved: false, reason: 'That is not a valid 10-digit Indian mobile number. Ask them to check it.' }), isError: true };
         const result = await ctx.data.saveLead({

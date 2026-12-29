@@ -6,9 +6,9 @@
  * have always had (every admin page).
  */
 
-/** The one admin page and the APIs a counsellor needs: updating a lead, and changing their own password. */
+/** The one admin page and the APIs a counsellor needs: updating a lead, reading its chat, and changing their own password. */
 const COUNSELLOR_PAGE = '/admin/leads';
-const COUNSELLOR_API = /^\/api\/admin\/leads\/[^/]+$/;
+const COUNSELLOR_API = /^\/api\/admin\/leads\/[^/]+(?:\/chat)?$/;
 const OWN_PASSWORD_API = '/api/admin/account/password';
 
 export function canAccess(role: string, pathname: string): boolean {

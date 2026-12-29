@@ -5,6 +5,7 @@ import { canContact, telLink, whatsappLink, whatsappMessage } from '@/lib/leadCo
 import { formatIst } from '@/lib/assistant/capture';
 import { offerExpired } from '@/lib/offerDeadline';
 import { AdminOptions } from './AdminOptions';
+import LeadChatPanel, { INTEREST_STYLE } from './LeadChatPanel';
 import FilterPopover from '../_components/FilterPopover';
 import FilterSelect from '../_components/FilterSelect';
 import DateRangeFields from '../_components/DateRangeFields';
@@ -32,6 +33,10 @@ interface Lead {
   courseTitle: string | null;
   /** The lead unsubscribed from the follow-up emails. */
   emailOptOut: boolean;
+  /** The lead came from a chat with the website assistant, so there is a chat to read. */
+  hasChat: boolean;
+  /** HOT, WARM or COLD, from the note written about their chat. */
+  aiInterest: string | null;
   createdAt: string;
 }
 
@@ -110,6 +115,7 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
   const [dateTo, setDateTo] = useState('');
   const [assignedFilter, setAssignedFilter] = useState('');
   const [followUpFilter, setFollowUpFilter] = useState('');
+  const [chatOf, setChatOf] = useState<{ id: string; name: string } | null>(null);
 
   const activeCount = (statusFilter ? 1 : 0) + (sourceFilter ? 1 : 0) + (examFilter ? 1 : 0) + (dateFrom || dateTo ? 1 : 0) + (assignedFilter ? 1 : 0) + (followUpFilter ? 1 : 0);
 
@@ -226,6 +232,14 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
                 <td className="px-3 py-3 font-semibold text-[#1F1A1C]">
                   {lead.fullName}
                   {(lead.courseTitle || lead.targetExam) && <span className="block text-[11px] font-normal text-[#888888]">{lead.courseTitle ?? lead.targetExam}</span>}
+                  {lead.hasChat && (
+                    <span className="mt-0.5 flex items-center gap-1.5">
+                      <button type="button" onClick={() => setChatOf({ id: lead.id, name: lead.fullName })} className="text-[11px] font-bold text-[#C12223] underline-offset-2 hover:underline">
+                        View chat
+                      </button>
+                      {lead.aiInterest && <span className={`rounded-full px-1.5 py-px text-[10px] font-bold ${INTEREST_STYLE[lead.aiInterest] ?? ''}`}>{lead.aiInterest}</span>}
+                    </span>
+                  )}
                   {lead.emailOptOut && <span className="block whitespace-nowrap text-[10.5px] font-normal text-[#888888]">unsubscribed from emails</span>}
                   {lead.offerCode && (
                     <span className={`block whitespace-nowrap text-[11px] font-bold ${offerExpired(lead.offerExpiresAt) ? 'text-[#B7A9A9] line-through' : 'text-[#C12223]'}`}>
@@ -295,6 +309,14 @@ export default function LeadsTable({ leads: initialLeads, admins }: { leads: Lea
           </tbody>
         </table>
       </div>
+      {chatOf && (
+        <LeadChatPanel
+          leadId={chatOf.id}
+          name={chatOf.name}
+          onClose={() => setChatOf(null)}
+          onInterest={(id, interest) => setLeads((p) => p.map((l) => (l.id === id ? { ...l, aiInterest: interest } : l)))}
+        />
+      )}
     </div>
   );
 }

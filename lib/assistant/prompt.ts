@@ -79,7 +79,7 @@ export function dynamicContext(opts: { today: string; pageUrl?: string | null; v
     if (v.returning) lines.push('They have visited before.');
     lines.push(
       v.hasLead
-        ? 'They have already shared their contact details, so never ask for their name or number again unless they want to change it.'
+        ? 'They have already shared their contact details, so never ask for their name or number again unless they want to change it. If they want the team or a counsellor to call them, ask only whether the team may call them on the number they shared, then call capture_lead with consent true and no name or phone. Never say you cannot see their number.'
         : 'Do not ask for their number yourself unless they ask for a callback; the chat shows a form when one is needed.'
     );
     if (v.detailsFirst) {

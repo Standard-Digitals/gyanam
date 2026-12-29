@@ -31,7 +31,9 @@ test('it uses the academy contact details, and has no gaps or leftovers', () => 
 });
 
 test('it does not promise numbers it cannot know (days kept, time to reply)', () => {
-  assert.doesNotMatch(text, /\b\d+\s*(days|months|years|hours)\b/i);
+  // The one figure the CEO has decided: chats are deleted after 90 days (app/api/cron/assistant-retention does it).
+  assert.doesNotMatch(text.replace('deleted 90 days after the last message', ''), /\b\d+\s*(days|months|years|hours)\b/i);
+  assert.match(text, /deleted 90 days after the last message/);
   assert.match(text, /about a year/, 'the cookie really lasts a year');
 });
 
