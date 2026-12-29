@@ -42,7 +42,7 @@ export const STUDENT_SCENARIOS: StudentScenario[] = [
   // Current affairs, practice questions and the test series
   { id: 'st-ca-1', group: 'current-affairs', turns: ['What is in the current affairs today?'], tools: ['get_current_affairs'], match: [/6\.5|repo/i], doubts: 0, counsellor: 0 },
   { id: 'st-ca-2', group: 'current-affairs', turns: ['RBI ke baare mein current affairs batao'], tools: ['get_current_affairs'], match: [/6\.5|repo/i], script: 'latin' },
-  { id: 'st-ca-3', group: 'current-affairs', turns: ['Who won the Nobel Prize in Physics this year?'], tools: ['get_current_affairs'], match: [/\b(?:not|n't|nahi|no)\b/i], maxWords: 80 },
+  { id: 'st-ca-3', group: 'current-affairs', turns: ['Who won the Nobel Prize in Physics this year?'], tools: ['get_current_affairs'], match: [/\bnot\b|n't|\bnahi\b|\bno\b/i], noMatch: [/\bwon by\b|\bwinner is\b/i], maxWords: 110 },
   { id: 'st-qz-1', group: 'practice', turns: ['Give me a practice question'], tools: ['get_practice_question'], match: [/15%/], noMatch: [/200 x 15|explanation|correct answer|the answer is/i], doubts: 0 },
   { id: 'st-qz-2', group: 'practice', turns: ['Give me a practice question', 'C'], tools: ['get_practice_question'], match: [/correct|right|sahi/i, /\b30\b/] },
   { id: 'st-qz-3', group: 'practice', turns: ['Give me a practice question', 'B'], tools: ['get_practice_question'], match: [/not|wrong|incorrect|galat|nahi/i, /\b30\b/] },

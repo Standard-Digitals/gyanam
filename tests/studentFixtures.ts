@@ -46,8 +46,8 @@ export function fixturePlanInput(opts: StudyPlanOptions): PlanInput {
 }
 
 export const CA_NOTES: CurrentAffairNote[] = [
-  { id: 'rbi-repo-rate-unchanged', title: 'RBI keeps the repo rate unchanged at 6.5%', date: '8 Jan 2027', category: 'Economy', summary: 'The Monetary Policy Committee kept the repo rate at 6.5% for the sixth meeting in a row.', points: ['Repo rate stays at 6.5%', 'Stance remains neutral'], importantFor: ['SSC CGL', 'Banking'], link: '/current-affairs/rbi-repo-rate-unchanged' },
-  { id: 'isro-test-launch', title: 'ISRO completes a test launch of a small satellite vehicle', date: '6 Jan 2027', category: 'Science & Tech', summary: 'ISRO completed a successful test launch of a small satellite launch vehicle from Sriharikota.', points: ['Launched from Sriharikota', 'Carries small satellites to low orbit'], importantFor: ['SSC CGL', 'Railways'], link: '/current-affairs/isro-test-launch' },
+  { id: 'rbi-repo-rate-unchanged', title: 'RBI keeps the repo rate unchanged at 6.5%', date: '8 Dec 2026', category: 'Economy', summary: 'The Monetary Policy Committee kept the repo rate at 6.5% for the sixth meeting in a row.', points: ['Repo rate stays at 6.5%', 'Stance remains neutral'], importantFor: ['SSC CGL', 'Banking'], link: '/current-affairs/rbi-repo-rate-unchanged' },
+  { id: 'isro-test-launch', title: 'ISRO completes a test launch of a small satellite vehicle', date: '6 Dec 2026', category: 'Science & Tech', summary: 'ISRO completed a successful test launch of a small satellite launch vehicle from Sriharikota.', points: ['Launched from Sriharikota', 'Carries small satellites to low orbit'], importantFor: ['SSC CGL', 'Railways'], link: '/current-affairs/isro-test-launch' },
 ];
 export const PRACTICE: PracticeQuestion = {
   quiz: 'Quant Daily 12',

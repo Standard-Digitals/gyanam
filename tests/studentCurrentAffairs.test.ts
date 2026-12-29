@@ -79,4 +79,6 @@ test('the mentor is told how to handle news, questions and tests', () => {
   assert.match(p, /never tell news, dates, appointments, awards, schemes or figures from memory/);
   assert.match(p, /Keep the answer, any hint that gives it away and the explanation back until the student replies/);
   assert.match(p, /\/dashboard\/mock-tests for a mock test, \/daily-quiz for a quiz/);
+  assert.match(p, /Hinglish is written entirely in Roman letters/);
+  assert.match(p, /say so in two short sentences and offer at most one next step/);
 });
