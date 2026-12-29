@@ -18,6 +18,7 @@ const bodySchema = z.object({
   consent: z.literal(true, { message: 'Please agree to be contacted' }),
   conversationId: z.string().max(60).nullish(),
   offerId: z.string().max(40).nullish(),
+  courseSlug: z.string().max(120).regex(/^[a-z0-9-]+$/i).nullish(),
 });
 
 /** The contact card in the chat widget (asked for a call back, offered after a couple of messages, or shown on the way out). */
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
       trigger: parsed.data.trigger,
       visitorId,
       offerId: parsed.data.offerId ?? null,
+      courseSlug: parsed.data.courseSlug ?? null,
     });
     const res = NextResponse.json({ success: true, refId: result.refId, offer: result.offer ?? null, firstName: firstName(parsed.data.name) ?? parsed.data.name });
     if (!existingVisitor) res.cookies.set(VISITOR_COOKIE, visitorId, visitorCookieOptions(req));

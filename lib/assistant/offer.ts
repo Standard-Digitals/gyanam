@@ -75,5 +75,10 @@ export function offerNote(percent: number, code: string, validUntil: Date | null
   return `Special offer promised in the chat: ${percent}% off, code ${code}${until} (details given within the time limit). Counsellor to honour it when the student enrols.`;
 }
 
+/** The line the counsellor sees when a visitor who had already shared their details was given a code on a course page. */
+export function grantNote(percent: number, code: string, validUntil: Date): string {
+  return `Special offer given in the chat after five minutes on a course page: ${percent}% off, code ${code}, valid until ${formatIst(validUntil)}. Counsellor to honour it when the student enrols.`;
+}
+
 export { offerExpired } from '@/lib/offerDeadline';
 

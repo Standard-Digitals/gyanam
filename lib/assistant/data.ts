@@ -89,7 +89,8 @@ export function prismaAssistantData(): AssistantData {
       }
       // The course they were last shown in the chat says what they are interested in, and who looks after it.
       const convo = input.conversationId ? await prisma.assistantConversation.findUnique({ where: { id: input.conversationId }, select: { lastCourseSlug: true } }).catch(() => null) : null;
-      const course = convo?.lastCourseSlug ? await prisma.course.findUnique({ where: { slug: convo.lastCourseSlug }, select: { slug: true, title: true, targetExam: true } }).catch(() => null) : null;
+      const wantedSlug = convo?.lastCourseSlug ?? input.courseSlug ?? null;
+      const course = wantedSlug ? await prisma.course.findUnique({ where: { slug: wantedSlug }, select: { slug: true, title: true, targetExam: true } }).catch(() => null) : null;
       const routed = await counsellorFor({ courseSlug: course?.slug, exam: input.targetExam });
       const message = leadMessage(input, course?.title ?? null);
       const lead = await prisma.lead.create({

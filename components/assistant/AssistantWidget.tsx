@@ -7,7 +7,7 @@ import { Check, MessageCircle, Phone, RotateCcw, Send, ThumbsDown, ThumbsUp, X }
 import type { Card, Choice, CourseCard } from '@/lib/assistant/types';
 import { parseSseBuffer } from '@/lib/assistant/sse';
 import { cleanBatchDate } from '@/lib/assistant/format';
-import { CAPTURE_COPY, exitIntentEligible, firstName, formatCountdown, greetingFor, MAX_NUDGES, nudgeText, shouldAskForContact, shouldNudge, thanksCourse, thanksMessage, thanksUnavailable } from '@/lib/assistant/capture';
+import { CAPTURE_COPY, COURSE_OFFER_ASK, courseOfferDue, courseOfferGranted, courseSlugFromPath, exitIntentEligible, firstName, formatCountdown, greetingFor, MAX_NUDGES, nudgeText, shouldAskForContact, shouldNudge, thanksCourse, thanksMessage, thanksUnavailable } from '@/lib/assistant/capture';
 
 type OfferShown = { code: string; percent: number; validUntil?: string | null };
 
@@ -52,6 +52,7 @@ const DETAILS_OK_FLAG = 'gyanm_details_ok';
 const AUTO_PREFIX = '[auto] ';
 const EXIT_FLAG = 'gyanm_exit_shown';
 const NUDGE_KEY = 'gyanm_nudges';
+const COURSE_OFFER_FLAG = 'gyanm_course_offer';
 const STARTERS = ['Find the right course for me', 'Course fees and offers', 'Where are your centres?', 'Talk to the team'];
 
 const uid = () => Math.random().toString(36).slice(2);
@@ -141,7 +142,7 @@ function CourseCardView({ card }: { card: CourseCard }) {
   );
 }
 
-function LeadForm({ variant, conversationId, exam: initialExam, courseTitle, skipLabel, onSkip, onDone }: { variant: Variant; conversationId: string | null; exam?: string; courseTitle?: string; skipLabel?: string; onSkip?: () => void; onDone: (firstName: string, refId: string, offer: OfferShown | null) => void }) {
+function LeadForm({ variant, conversationId, exam: initialExam, courseTitle, courseSlug, skipLabel, onSkip, onDone }: { variant: Variant; conversationId: string | null; exam?: string; courseTitle?: string; courseSlug?: string; skipLabel?: string; onSkip?: () => void; onDone: (firstName: string, refId: string, offer: OfferShown | null) => void }) {
   const copy = CAPTURE_COPY[variant];
   // A special offer with a real time limit (set by our server) goes with the offered and the exit cards, not with an explicit call-back request.
   const [offer, setOffer] = useState<{ id: string; percent: number } | null>(null);
@@ -183,7 +184,7 @@ function LeadForm({ variant, conversationId, exam: initialExam, courseTitle, ski
       const res = await fetch('/api/assistant/lead', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone, email: email.trim() || undefined, exam: exam || undefined, trigger: variant, consent, conversationId, offerId: offer && left > 0 ? offer.id : undefined }),
+        body: JSON.stringify({ name, phone, email: email.trim() || undefined, exam: exam || undefined, trigger: variant, consent, conversationId, offerId: offer && left > 0 ? offer.id : undefined, courseSlug }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -257,6 +258,7 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
   const restored = useRef(false);
   const [visitor, setVisitor] = useState<Visitor>({ name: null, hasLead: false, returning: false });
   const hasLeadRef = useRef(false);
+  const visitorRef = useRef<string | null>(null);
   const userMessages = useRef(0);
   const enteredAt = useRef(Date.now());
   // The small bubble beside the closed chat button.
@@ -269,7 +271,8 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
 
   useEffect(() => {
     hasLeadRef.current = visitor.hasLead;
-  }, [visitor.hasLead]);
+    visitorRef.current = visitor.name;
+  }, [visitor.hasLead, visitor.name]);
 
   // Who is this? Gives a first-time visitor their cookie id, and tells us whether to welcome them back by name.
   useEffect(() => {
@@ -357,6 +360,37 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
       clearTimeout(hideTimer);
       document.removeEventListener('visibilitychange', onVisible);
     };
+  }, [hidden, pathname]);
+
+  // Five minutes on one course page, with the tab in front of them: the chat opens by itself, once a session. Someone we know gets a
+  // discount code straight away; someone we do not know gets the offer card, whose clock our server keeps.
+  useEffect(() => {
+    const slug = courseSlugFromPath(pathname);
+    if (hidden || !slug) return;
+    let visibleMs = 0;
+    let busy = false;
+    const tick = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      visibleMs += 1000;
+      if (busy || !courseOfferDue({ slug, visibleMs, chatOpen: openRef.current, alreadyMade: readFlag(COURSE_OFFER_FLAG) })) return;
+      busy = true;
+      writeFlag(COURSE_OFFER_FLAG);
+      const show = (m: Msg[]) => {
+        setOpen(true);
+        setMessages((p) => [...withoutChoices(p), ...m]);
+      };
+      if (hasLeadRef.current) {
+        fetch('/api/assistant/offer/grant', { method: 'POST' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d: { offer: OfferShown | null } | null) => {
+            if (d?.offer) show([{ id: uid(), role: 'assistant', content: courseOfferGranted(visitorRef.current, d.offer) }]);
+          })
+          .catch(() => undefined);
+      } else {
+        show([{ id: uid(), role: 'assistant', content: COURSE_OFFER_ASK }, { id: uid(), role: 'assistant', content: '', kind: 'lead-form', variant: 'offer', courseSlug: slug }]);
+      }
+    }, 1000);
+    return () => clearInterval(tick);
   }, [hidden, pathname]);
 
   // Bring back the visible chat after a full page reload.
@@ -623,6 +657,7 @@ export function AssistantWidget({ name, helpline, helplineHref }: Props) {
                       variant={m.variant ?? 'callback'}
                       exam={m.exam}
                       courseTitle={m.variant === 'course' ? m.courseTitle : undefined}
+                      courseSlug={m.variant === 'offer' ? m.courseSlug : undefined}
                       skipLabel={m.variant === 'course' ? 'No thanks, just show me the details' : undefined}
                       conversationId={conversationId}
                       onSkip={

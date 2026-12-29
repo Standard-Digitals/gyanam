@@ -15,6 +15,8 @@ export interface LeadCaptureInput {
   consentChannels?: string[];
   /** The special offer the visitor was shown on the contact card, if any (taken only if still valid). */
   offerId?: string | null;
+  /** The course page they were on when the offer card appeared (used when the chat has not shown them a course). */
+  courseSlug?: string | null;
 }
 
 const TRIGGER_TEXT: Record<CaptureTrigger, string> = {

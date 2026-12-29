@@ -131,6 +131,29 @@ export function nudgeText(attempt: number, path: string): string {
   return 'Want a counsellor to call you with the right course for your exam? Tap to share your number.';
 }
 
+/** How long a visitor stays on one course page, with the tab in front of them, before the chat makes its offer. */
+export const COURSE_OFFER_AFTER_MS = 300_000;
+
+/** "/courses/ssc-cgl-2026" gives "ssc-cgl-2026". Any other page (the course list, a lesson, a checkout) gives null. */
+export function courseSlugFromPath(path: string): string | null {
+  const m = /^\/courses\/([a-z0-9][a-z0-9-]*)\/?$/i.exec(path.split(/[?#]/)[0]);
+  return m ? m[1] : null;
+}
+
+/** Time to make the course-page offer: five visible minutes on one course page, once a session, never over an open chat. */
+export function courseOfferDue(s: { slug: string | null; visibleMs: number; chatOpen: boolean; alreadyMade: boolean }): boolean {
+  return s.slug !== null && !s.chatOpen && !s.alreadyMade && s.visibleMs >= COURSE_OFFER_AFTER_MS;
+}
+
+/** What the chat says when it opens by itself on a course page, for someone who has not shared their details. */
+export const COURSE_OFFER_ASK = 'You have been looking at this course for a while. Leave your name and number in the next few minutes and I will give you a special discount code for it.';
+
+/** The code, given straight in the chat to someone who has already shared their details. */
+export function courseOfferGranted(first: string | null, offer: { code: string; percent: number; validUntil?: string | null }): string {
+  const until = offer.validUntil ? ` It is valid until ${formatIst(new Date(offer.validUntil))}.` : '';
+  return `${first ? `${first}, you` : 'You'} have been looking at this course for a while, so here is a special ${offer.percent}% discount code for you: ${offer.code}.${until} Tell the counsellor when you enrol and they will apply it.`;
+}
+
 /** The line before the details of the course they chose. */
 export function thanksCourse(first: string, courseTitle: string): string {
   return `Thanks ${first}! Here are the details of ${courseTitle}.`;

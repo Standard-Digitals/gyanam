@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { checkClaim, generateOfferCode, offerConfig, secondsLeft } from '@/lib/assistant/offer';
+import { checkClaim, generateOfferCode, grantNote, offerConfig, offerExpired, secondsLeft } from '@/lib/assistant/offer';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -27,6 +27,31 @@ export async function getOrCreateOffer(visitorId: string, now = new Date()): Pro
   const expiresAt = new Date(now.getTime() + cfg.minutes * 60 * 1000);
   const created = await prisma.chatOffer.create({ data: { code: generateOfferCode(), visitorId, percent: cfg.percent, expiresAt } });
   return { id: created.id, percent: created.percent, secondsLeft: secondsLeft(expiresAt, now) };
+}
+
+/**
+ * A visitor who has already left their details gets the code straight away, with no form. The same rules apply: one offer a day
+ * for the visitor, and if their lead already holds a live code they are simply shown that one. Nothing is promised that the
+ * lead does not carry, so the counsellor sees it too.
+ */
+export async function grantOfferToKnownLead(visitorId: string, now = new Date()): Promise<{ code: string; percent: number; validUntil: Date } | null> {
+  if (!offerConfig().enabled) return null;
+  const profile = await prisma.visitorProfile.findUnique({ where: { visitorId }, select: { leadId: true } });
+  if (!profile?.leadId) return null;
+  const lead = await prisma.lead.findUnique({ where: { id: profile.leadId }, select: { id: true, phone: true, message: true, offerCode: true, offerPercent: true, offerExpiresAt: true } });
+  if (!lead) return null;
+  if (lead.offerCode && lead.offerPercent && lead.offerExpiresAt && !offerExpired(lead.offerExpiresAt, now)) {
+    return { code: lead.offerCode, percent: lead.offerPercent, validUntil: lead.offerExpiresAt };
+  }
+  const open = await getOrCreateOffer(visitorId, now);
+  if (!open) return null;
+  const taken = await claimOffer(open.id, visitorId, { id: lead.id, phone: lead.phone }, now);
+  if (!taken) return null;
+  await prisma.lead.update({
+    where: { id: lead.id },
+    data: { offerCode: taken.code, offerPercent: taken.percent, offerExpiresAt: taken.validUntil, message: `${lead.message ?? ''}\n${grantNote(taken.percent, taken.code, taken.validUntil)}`.trim() },
+  });
+  return taken;
 }
 
 /** Take the offer for this lead, if the rules allow. The claim itself is one atomic update, so it cannot be taken twice. */
