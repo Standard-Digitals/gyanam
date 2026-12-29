@@ -23,6 +23,8 @@ const TRIGGER_TEXT: Record<CaptureTrigger, string> = {
   exit: 'shared details on the way out',
   chat: 'agreed to a call back while chatting',
   unavailable: 'asked about an exam we do not offer yet',
+  course: 'shared details to see a course',
+  offer: 'took the special offer on a course page',
 };
 
 /** The one-line note an admin sees on the lead: how it came in, and anything the visitor said they want. */

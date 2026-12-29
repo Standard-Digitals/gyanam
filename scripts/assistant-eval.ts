@@ -41,6 +41,8 @@ async function main() {
         history,
         userText,
         assistantName: assistantName(),
+        requireDetailsFirst: s.gated === true,
+        visitor: s.gated ? { detailsFirst: true } : undefined,
         tools,
         toolContext: { conversationId: `eval-${s.id}`, data },
         api: client.messages,

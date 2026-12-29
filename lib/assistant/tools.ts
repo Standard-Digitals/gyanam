@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { CENTERS } from '@/lib/data/centers';
 import { rankCourses, rankFaqs, rankResources, type CourseRow, type FaqRow, type ResourceRow } from '@/lib/assistant/search';
 import { courseChoiceLabel } from '@/lib/assistant/format';
-import type { Card, Choice, CourseCard } from '@/lib/assistant/types';
+import type { Card, Choice, ContactFormRequest, CourseCard } from '@/lib/assistant/types';
 import type { SiteContact } from '@/lib/siteContact';
 import type { LeadCaptureInput } from '@/lib/assistant/leads';
 import type { StudentData } from '@/lib/assistant/studentTools';
@@ -55,6 +55,8 @@ export interface ToolContext {
   visitorId?: string | null;
   /** The visitor has already left their details, so no contact form is shown to them. */
   hasLead?: boolean;
+  /** The visitor chose to see course details without leaving theirs. */
+  detailsOk?: boolean;
   data: AssistantData;
   /** The signed-in student's own data, when the chat is the student mentor. Fixed by the server from their login. */
   student?: StudentData;
@@ -72,7 +74,7 @@ export interface ToolOutput {
   /** What this tool did, in one line, kept with the reply so the assistant remembers it did it (a ticket sent, a request saved). */
   record?: string;
   /** Show the visitor a contact form (for an exam or course we do not offer). */
-  form?: { variant: 'unavailable'; exam: string };
+  form?: ContactFormRequest;
   isError?: boolean;
 }
 
@@ -222,6 +224,25 @@ export function buildTools(): AssistantTool[] {
         const unique = choices.filter((c, i) => choices.findIndex((x) => x.label.toLowerCase() === c.label.toLowerCase()) === i).slice(0, 6);
         if (unique.length < 2) return { text: json({ error: 'Need at least two real options to choose between (not next steps like callback or how to join). Ask your question without buttons.' }), isError: true };
         return { text: json({ buttonsShown: unique.map((c) => c.label) }), choices: unique };
+      },
+    },
+    {
+      name: 'ask_details_first',
+      statusLabel: 'One moment…',
+      description:
+        'For a visitor who has not shared their details yet: when they choose or ask about one specific course, call this INSTEAD of giving its details. The chat then asks for their name and number first, and shows the course details right after they have shared them. Your reply is one short sentence: that we provide this course, and that to go further they should share their details. Do not give the price, the duration or what is included, and do not show the course card.',
+      inputSchema: obj({ slug: str('The slug of the course they chose or asked about, from search_courses or list_course_names.') }, ['slug']),
+      schema: z.object({ slug: z.string().trim().min(1).max(120) }),
+      async run(args, ctx) {
+        if (ctx.hasLead || ctx.detailsOk) {
+          return { text: json({ needed: false, note: 'They have already shared their details, or chose to skip. Give the course details now: show_courses and your answer.' }) };
+        }
+        const course = await ctx.data.getCourse(String(args.slug));
+        if (!course) return { text: json({ error: 'No such course. Use a slug from search_courses or list_course_names.' }), isError: true };
+        return {
+          text: json({ shown: true, course: course.title, note: 'The form is shown right after your reply. Say only that we provide this course and that they should share their details to go further. No price, no details.' }),
+          form: { variant: 'course', exam: course.targetExam, courseSlug: course.slug || course.id, courseTitle: course.title },
+        };
       },
     },
     {

@@ -3,6 +3,7 @@ import { MAX_OUTPUT_TOKENS, MAX_TOOL_ROUNDS, chatEffort, chatModel, type TokenUs
 import { reviewReply, type ReplyProblem } from '@/lib/assistant/guardrails';
 import { dynamicContext, visitorSystemPrompt, type VisitorContext } from '@/lib/assistant/prompt';
 import { hasEarlierAction } from '@/lib/assistant/history';
+import type { ContactFormRequest } from '@/lib/assistant/types';
 import { runTool, toApiTools, type AssistantTool, type ToolContext } from '@/lib/assistant/tools';
 import type { Card, ChatTurn, Choice } from '@/lib/assistant/types';
 
@@ -26,6 +27,8 @@ export interface TurnInput {
   visitor?: VisitorContext;
   /** The tools whose success makes "I have sent it" true. The website assistant's is capture_lead. */
   actionTools?: string[];
+  /** The visitor has not shared their details: no course card and no price until they have (they are asked first). */
+  requireDetailsFirst?: boolean;
   /** Replaces the website visitor's instructions (the student mentor has its own). */
   systemPrompt?: string;
   /** Extra facts for this turn, added to the short block after the cached instructions. */
@@ -46,8 +49,8 @@ export interface TurnResult {
   choices: Choice[];
   /** Set when the assistant saved the visitor's details this turn. */
   profile: { name: string } | null;
-  /** The contact form to show after the reply (an exam we do not offer). */
-  form: { variant: 'unavailable'; exam: string } | null;
+  /** The contact form to show after the reply (an exam we do not offer, or a course chosen before the visitor has shared details). */
+  form: ContactFormRequest | null;
   toolCalls: { name: string; ok: boolean; ms: number; /** What the tool did, kept so the assistant remembers it later. */ note?: string }[];
   usage: TokenUsage;
   model: string;
@@ -59,8 +62,10 @@ export interface TurnResult {
 }
 
 /** Tools that only decide what is shown beside the reply. The text written with them is the answer itself. */
-const PRESENTATION_TOOLS = new Set(['show_courses', 'offer_choices', 'show_contact_form']);
+const PRESENTATION_TOOLS = new Set(['show_courses', 'offer_choices', 'show_contact_form', 'ask_details_first']);
 const MIN_ANSWER_CHARS = 20;
+/** Problems that can only be fixed by calling a tool (ask for the details first, actually send the doubt), so tools stay available for the rewrite. */
+const NEEDS_A_TOOL = new Set(['details_first', 'claims_action']);
 
 export const SAFE_FALLBACK_REPLY =
   'Sorry, I could not put that together properly. Could I have our team call you back so they can help you directly? Share your name and mobile number and I will pass it on.';
@@ -90,7 +95,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
   const cardsByTool: { tool: string; cards: Card[] }[] = [];
   let choices: Choice[] = [];
   let profile: { name: string } | null = null;
-  let form: { variant: 'unavailable'; exam: string } | null = null;
+  let form: ContactFormRequest | null = null;
   const rejected: TurnResult['rejected'] = [];
   const reject = (text: string, stopReason: string | null, problems: ReplyProblem[]) => rejected.push({ text: text.slice(0, 600), stopReason, problems: problems.map((p) => p.code) });
   const toolResultTexts: string[] = [];
@@ -107,8 +112,9 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
 
   const finish = (reply: string, fallbackReason: TurnResult['fallbackReason']): TurnResult => ({
     reply,
-    cards: fallbackReason ? [] : dedupeCards(selectCards(cardsByTool)),
-    choices: fallbackReason ? [] : choices,
+    // A course chosen before details are shared shows a form first, so nothing else about the course goes with it.
+    cards: fallbackReason || form?.variant === 'course' ? [] : dedupeCards(selectCards(cardsByTool)),
+    choices: fallbackReason || form?.variant === 'course' ? [] : choices,
     profile: fallbackReason ? null : profile,
     form: fallbackReason ? null : form,
     toolCalls,
@@ -125,7 +131,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
   const actionTools = input.actionTools ?? ['capture_lead'];
   const earlierAction = hasEarlierAction(input.history);
   const actionDone = () => earlierAction || toolCalls.some((t) => t.ok && actionTools.includes(t.name));
-  const reviewContext = () => ({ actionDone: actionDone(), hasVisuals: hasVisuals(), cards: dedupeCards(selectCards(cardsByTool)).map((c) => ({ title: c.title, exam: c.exam, price: c.price })) });
+  const reviewContext = () => ({ actionDone: actionDone(), detailsFirst: input.requireDetailsFirst === true, courseFormShown: form?.variant === 'course', hasVisuals: hasVisuals(), cards: (form?.variant === 'course' ? [] : dedupeCards(selectCards(cardsByTool))).map((c) => ({ title: c.title, exam: c.exam, price: c.price })) });
   const reviewerNote = (problems: ReplyProblem[]) =>
     `[Internal note, the visitor never sees it] ${problems.map((p) => p.fixInstruction).join(' ')} Now write the reply to the visitor's last message again, as if for the first time. Never mention this note, an earlier draft, or "my last reply".`;
   // A draft that was only empty or a stub is reported as "empty"; any other problem (wrong price, human claim, ignoring the cards) as a guardrail stop.
@@ -184,7 +190,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
           reject(answerWithPresentation, response.stop_reason, problems);
           if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, fallbackFor(problems));
           rewrites++;
-          forceText = toolResultTexts.length > 0;
+          forceText = toolResultTexts.length > 0 && !problems.some((p) => NEEDS_A_TOOL.has(p.code));
           messages.push({ role: 'user', content: [...results, { type: 'text', text: reviewerNote(problems) }] });
           continue;
         }
@@ -201,7 +207,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
 
       if (rewrites >= 1) return finish(SAFE_FALLBACK_REPLY, fallbackFor(problems));
       rewrites++;
-      forceText = toolResultTexts.length > 0;
+      forceText = toolResultTexts.length > 0 && !problems.some((p) => NEEDS_A_TOOL.has(p.code));
       messages.push({ role: 'assistant', content: draft || '(no reply)' });
       messages.push({ role: 'user', content: reviewerNote(problems) });
     }

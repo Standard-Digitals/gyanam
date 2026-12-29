@@ -176,14 +176,25 @@ export function volunteersDiscount(reply: string, visitorText: string): boolean 
   return MENTIONS_EARLIER_PRICE.test(reply) && !ASKED_ABOUT_DISCOUNT.test(visitorText);
 }
 
+const MENTIONS_PRICE = /(?:₹|\brs\.?)\s*\d|\b\d[\d,]*\s*(?:rupees|rupaye)\b/i;
+
 export interface ReplyProblem {
-  code: 'volunteers_discount' | 'claims_action' | 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump' | 'mentions_review';
+  code: 'details_first' | 'volunteers_discount' | 'claims_action' | 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump' | 'mentions_review';
   /** Said to the model, so it can fix its own draft. */
   fixInstruction: string;
 }
 
-export function reviewReply(reply: string, toolResultTexts: string[], visitorText: string, opts: { hasVisuals?: boolean; cards?: ShownCard[]; actionDone?: boolean } = {}): ReplyProblem[] {
+export function reviewReply(reply: string, toolResultTexts: string[], visitorText: string, opts: { hasVisuals?: boolean; cards?: ShownCard[]; actionDone?: boolean; detailsFirst?: boolean; courseFormShown?: boolean } = {}): ReplyProblem[] {
   const problems: ReplyProblem[] = [];
+  // A visitor who has not shared their details is asked first: no course card and no price until they have.
+  if (opts.detailsFirst && (((opts.cards ?? []).length > 0 && !opts.courseFormShown) || MENTIONS_PRICE.test(reply))) {
+    problems.push({
+      code: 'details_first',
+      fixInstruction:
+        'This visitor has not shared their details yet, so do not give course details, a price, or a course card. If they chose or asked about one specific course, call ask_details_first with its slug ' +
+        'and write one short sentence only: that we provide this course, and that to go further they should share their details. If they asked something general, answer it without prices or cards.',
+    });
+  }
   // Saying a doubt or a request was sent, when no tool did it: the person would wait for an answer that will never come.
   if (opts.actionDone === false && claimsActionDone(reply)) {
     problems.push({

@@ -14,7 +14,7 @@ const bodySchema = z.object({
   phone: z.string().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit mobile number'),
   email: z.union([z.literal(''), z.string().trim().email('Enter a valid email address').max(120)]).optional(),
   exam: z.string().trim().max(80).optional(),
-  trigger: z.enum(['callback', 'engage', 'exit', 'unavailable']).default('callback'),
+  trigger: z.enum(['callback', 'engage', 'exit', 'unavailable', 'course', 'offer']).default('callback'),
   consent: z.literal(true, { message: 'Please agree to be contacted' }),
   conversationId: z.string().max(60).nullish(),
   offerId: z.string().max(40).nullish(),

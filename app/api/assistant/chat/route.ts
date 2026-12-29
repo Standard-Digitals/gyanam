@@ -21,6 +21,8 @@ const bodySchema = z.object({
   message: z.string(),
   conversationId: z.string().max(60).nullish(),
   pageUrl: z.string().max(300).nullish(),
+  /** The visitor chose to see course details without leaving theirs. */
+  detailsOk: z.boolean().optional(),
 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -102,15 +104,18 @@ export async function POST(req: NextRequest) {
         await saveUserMessage(conversationId, text);
         // Who this visitor is, if they ever shared it; a failure here only means the assistant does not use their name.
         const known = await getVisitor(visitorId).catch(() => null);
+        const canShowDetails = known?.hasLead === true || parsed.data.detailsOk === true;
 
         const result = await runAssistantTurn({
           history,
           userText: text,
           pageUrl,
-          visitor: known ? { firstName: firstName(known.name), returning: known.returning, hasLead: known.hasLead } : undefined,
+          // A visitor who has not shared their details (and has not chosen to skip) is asked for them before any course detail is given.
+          visitor: { firstName: known ? firstName(known.name) : null, returning: known?.returning, hasLead: known?.hasLead, detailsFirst: !canShowDetails },
+          requireDetailsFirst: !canShowDetails,
           assistantName: name,
           tools,
-          toolContext: { conversationId, visitorId, hasLead: known?.hasLead ?? false, data },
+          toolContext: { conversationId, visitorId, hasLead: known?.hasLead ?? false, detailsOk: parsed.data.detailsOk === true, data },
           api: getAnthropic().messages,
           onStatus: (label) => send({ type: 'status', label }),
         });
@@ -125,6 +130,8 @@ export async function POST(req: NextRequest) {
         });
 
         // The reply is checked in full before anything is shown, then revealed a sentence at a time.
+        // The course they chose is remembered at once, so the lead they leave on the form is tied to it (and goes to its counsellor).
+        if (result.form?.variant === 'course') await rememberCourse(conversationId, result.form.courseSlug).catch(() => undefined);
         // Remember which course they were shown last, so a lead left later is tied to it and goes to its counsellor.
         const shown = result.cards.find((c) => c.kind === 'course');
         if (shown) await rememberCourse(conversationId, shown.slug).catch(() => undefined);

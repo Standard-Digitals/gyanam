@@ -73,7 +73,7 @@ test('the assistant is told who it is talking to, and not to ask again for detai
   assert.match(known, /never ask for their name or number again/);
   const stranger = dynamicContext({ today: '2027-01-10', visitor: { firstName: null, returning: false, hasLead: false } });
   assert.doesNotMatch(stranger, /name is/);
-  assert.match(stranger, /contact form after a couple of messages/);
+  assert.match(stranger, /Do not ask for their number yourself/);
   assert.doesNotMatch(dynamicContext({ today: '2027-01-10' }), /contact/i, 'no visitor information, nothing said about it');
 });
 

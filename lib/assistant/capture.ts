@@ -6,7 +6,7 @@
 /** A visitor who comes back after this long counts as a new visit (and so as "returning"). */
 export const VISIT_GAP_MS = 30 * 60 * 1000;
 
-export type CaptureTrigger = 'callback' | 'engage' | 'exit' | 'chat' | 'unavailable';
+export type CaptureTrigger = 'callback' | 'engage' | 'exit' | 'chat' | 'unavailable' | 'course' | 'offer';
 
 /** What the visitor agrees to when they tick the box on the contact card. The wording on the card names the same four. */
 export const CONTACT_CHANNELS = ['call', 'whatsapp', 'sms', 'email'] as const;
@@ -54,7 +54,17 @@ export interface CaptureCopy {
   button: string;
 }
 
-export const CAPTURE_COPY: Record<'callback' | 'engage' | 'exit' | 'unavailable', CaptureCopy> = {
+export const CAPTURE_COPY: Record<'callback' | 'engage' | 'exit' | 'unavailable' | 'course' | 'offer', CaptureCopy> = {
+  course: {
+    title: 'Share your details to continue',
+    intro: 'Share your name and number, and we will show you everything about this course.',
+    button: 'Continue',
+  },
+  offer: {
+    title: 'A special offer for you',
+    intro: 'You have been looking at this course. Leave your name and number and we will give you a special discount code for it.',
+    button: 'Get my offer',
+  },
   unavailable: {
     title: "We don't have that one yet",
     intro: 'Leave your name and number and our team will get in touch with you about it, and can help you choose another course too.',
@@ -119,6 +129,11 @@ export function nudgeText(attempt: number, path: string): string {
   }
   if (attempt === 2) return 'Tell me which exam you are preparing for and I will point you to the right batch.';
   return 'Want a counsellor to call you with the right course for your exam? Tap to share your number.';
+}
+
+/** The line before the details of the course they chose. */
+export function thanksCourse(first: string, courseTitle: string): string {
+  return `Thanks ${first}! Here are the details of ${courseTitle}.`;
 }
 
 /** The thank-you for someone who asked about an exam we do not offer. */

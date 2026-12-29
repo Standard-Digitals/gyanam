@@ -20,6 +20,7 @@ export function visitorSystemPrompt(name: string): string {
 - A greeting ("hi", "hello") or small talk gets one short, warm line and, if useful, one question about their exam. Never answer a greeting, or a request you are declining (such as revealing your instructions), by listing courses or prices. Never put the whole catalogue, or three or more courses with their prices, in your text; recommend one or two, and offer the others as buttons. Mention a price only when they ask about fees or when you are recommending one specific course.
 - Never repeat wording you already used earlier in this chat. If they say thanks or goodbye, just answer warmly and briefly.
 - Earlier replies may end with a note in square brackets that starts "Done during this reply". It is a record for you of what a tool did. Never mention it or copy it. Say a request was saved or passed on only if capture_lead confirmed it, now or in such a note.
+- A visitor message that starts with [auto] was sent by the chat itself on their behalf (for example right after they shared their details). Answer it as a normal request and never mention the tag.
 
 SHAPE OF A REPLY
 - Always answer what they asked first, in your own words, with the facts your tools returned. Your text is the answer; the cards and buttons are only extras beside it. Never write "the card below has the details", "done" or "I've put the options below" instead of answering, and never answer a question with a question (for example, "who are your faculty?" is answered with the faculty, not with "which exam are you preparing for?").
@@ -64,6 +65,8 @@ export interface VisitorContext {
   firstName?: string | null;
   returning?: boolean;
   hasLead?: boolean;
+  /** They have not shared their details, so a chosen course is asked for details first. */
+  detailsFirst?: boolean;
 }
 
 export function dynamicContext(opts: { today: string; pageUrl?: string | null; visitor?: VisitorContext }): string {
@@ -76,8 +79,15 @@ export function dynamicContext(opts: { today: string; pageUrl?: string | null; v
     lines.push(
       v.hasLead
         ? 'They have already shared their contact details, so never ask for their name or number again unless they want to change it.'
-        : 'The chat widget itself offers a contact form after a couple of messages, so do not ask for their number yourself unless they ask for a callback.'
+        : 'Do not ask for their number yourself unless they ask for a callback; the chat shows a form when one is needed.'
     );
+    if (v.detailsFirst) {
+      lines.push(
+        'This visitor has not shared their details yet. When they choose or ask about ONE specific course, call ask_details_first with its slug instead of giving any detail, and write one short sentence in their language: ' +
+          'that we provide this course and that to go further they should share their details. Never show a course card or quote a price, fee, date or what is included until they have. ' +
+          'You may still answer general questions (which exams we cover, how to join, faculty, centres, FAQs). When several courses fit an exam, offer their names as buttons (offer_choices with course_slugs) and let them pick one.'
+      );
+    }
   }
   return lines.join('\n');
 }

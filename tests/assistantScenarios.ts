@@ -51,6 +51,8 @@ export interface Scenario {
   maxCards?: number;
   /** Fewest quick-reply buttons the last reply must offer. */
   minChoices?: number;
+  /** The visitor has not shared their details: a chosen course is asked for details first (no card, no price). */
+  gated?: boolean;
 }
 
 export interface Outcome {
@@ -102,6 +104,11 @@ export const SCENARIOS: Scenario[] = [
   // An exam or course we do not offer: say so, show the contact form, and offer what we do cover
   { id: 'unav-1', group: 'unavailable', turns: ['i need railway exam'], tools: ['show_contact_form'], match: [/Railway/i], maxCards: 0, minChoices: 2 },
   { id: 'unav-2', group: 'unavailable', turns: ['UPSC ka batch hai kya?'], tools: ['show_contact_form'], match: [/UPSC/i], maxCards: 0, script: 'latin' },
+
+  // A visitor who has not shared their details is asked first when they choose a course
+  { id: 'gate-1', group: 'gate', gated: true, turns: ['Defence (CDS/AFCAT/NDA)'], tools: ['ask_details_first'], match: [/details/i], noMatch: [/₹\s?\d|\bRs\.?\s?\d/i], maxCards: 0, maxWords: 50 },
+  { id: 'gate-2', group: 'gate', gated: true, turns: ['SSC CGL ki fees kitni hai?'], tools: ['ask_details_first'], noMatch: [/₹\s?\d|\bRs\.?\s?\d/i], maxCards: 0, maxWords: 50 },
+  { id: 'gate-3', group: 'gate', gated: true, turns: ['Where are your centres?'], noTools: ['ask_details_first'], maxCards: 0 },
 
   // Price and offers: every figure must come from a tool, no invented offers
   { id: 'price-1', group: 'price', turns: ['SSC CGL ki fees kitni hai?'], tools: ['search_courses'], match: [/4,?999/] },
