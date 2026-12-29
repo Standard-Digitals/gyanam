@@ -44,7 +44,7 @@ async function main() {
         requireDetailsFirst: s.gated === true,
         visitor: s.gated ? { detailsFirst: true } : undefined,
         tools,
-        toolContext: { conversationId: `eval-${s.id}`, data },
+        toolContext: { conversationId: `eval-${s.id}`, data, detailsOk: s.gated !== true },
         api: client.messages,
       });
       history.push({ role: 'user', content: userText }, { role: 'assistant', content: r.reply });
