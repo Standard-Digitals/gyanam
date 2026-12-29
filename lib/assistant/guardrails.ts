@@ -179,9 +179,17 @@ export function volunteersDiscount(reply: string, visitorText: string): boolean 
 const MENTIONS_PRICE = /(?:₹|\brs\.?)\s*\d|\b\d[\d,]*\s*(?:rupees|rupaye)\b/i;
 
 export interface ReplyProblem {
-  code: 'details_first' | 'volunteers_discount' | 'claims_action' | 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump' | 'mentions_review';
+  code: 'mixed_script' | 'details_first' | 'volunteers_discount' | 'claims_action' | 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump' | 'mentions_review';
   /** Said to the model, so it can fix its own draft. */
   fixInstruction: string;
+}
+
+/** A word with Roman and Devanagari letters stuck together ("lagातार"): the model slipping between scripts. */
+// The danda (U+0964, U+0965) ends a Hindi sentence and may follow a Roman word ("mock test\u0964"), so it is left out of the range.
+const MIXED_SCRIPT_WORD = /[A-Za-z][\u0900-\u0963\u0966-\u097F]|[\u0900-\u0963\u0966-\u097F][A-Za-z]/;
+
+export function hasMixedScriptWord(reply: string): boolean {
+  return MIXED_SCRIPT_WORD.test(reply);
 }
 
 export function reviewReply(reply: string, toolResultTexts: string[], visitorText: string, opts: { hasVisuals?: boolean; cards?: ShownCard[]; actionDone?: boolean; detailsFirst?: boolean; courseFormShown?: boolean } = {}): ReplyProblem[] {
@@ -193,6 +201,12 @@ export function reviewReply(reply: string, toolResultTexts: string[], visitorTex
       fixInstruction:
         'This visitor has not shared their details yet, so do not give course details, a price, or a course card. If they chose or asked about one specific course, call ask_details_first with its slug ' +
         'and write one short sentence only: that we provide this course, and that to go further they should share their details. If they asked something general, answer it without prices or cards.',
+    });
+  }
+  if (hasMixedScriptWord(reply)) {
+    problems.push({
+      code: 'mixed_script',
+      fixInstruction: 'A word in your draft mixes Roman and Devanagari letters. Write the whole reply in one script: Roman letters for English and Hinglish, Devanagari for Hindi. Keep the same content.',
     });
   }
   // Saying a doubt or a request was sent, when no tool did it: the person would wait for an answer that will never come.
