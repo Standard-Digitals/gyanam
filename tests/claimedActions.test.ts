@@ -69,6 +69,7 @@ function sent() {
     student: {
       profile: async () => ({ firstName: 'Rahul', targetExam: null, examDate: null, daysToExam: null, qualification: null, studyHoursPerDay: null, weakSubject: null, syllabusProgress: null }),
       courses: async () => [], progress: async () => null, mistakes: async () => [], plan: async () => null,
+      createStudyPlan: async () => ({ ok: false as const, error: 'not in this test' }), studyPlan: async () => null,
       currentAffairs: async () => [], currentAffairDetail: async () => null, practiceQuestion: async () => null, tests: async () => [],
       raiseRequest: async (_k: string, d: { text: string }) => { doubts.push(d.text); return { ticketNumber: 'GY-TK-111222' }; },
     },

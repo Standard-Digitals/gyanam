@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { json, obj, str, type AssistantTool, type ToolContext } from '@/lib/assistant/tools';
+import { HORIZONS, type Horizon, type PlanView } from '@/lib/studyPlan';
 
 /**
  * What the assistant can look up or do for a signed-in student. Every tool works on the student in `ctx.student`, who is fixed by
@@ -91,6 +92,13 @@ export interface TestListing {
   link: string;
 }
 
+export interface StudyPlanOptions {
+  horizon: Horizon | null;
+  hoursPerDay: number | null;
+  weakSubjects: string[];
+}
+export type StudyPlanResult = { ok: true; view: PlanView; assumed: string[] } | { ok: false; error: string };
+
 export type DoubtResult = { ticketNumber: string } | { limited: true };
 
 export type RequestKind = 'doubt' | 'counsellor';
@@ -102,6 +110,10 @@ export interface StudentData {
   progress(): Promise<StudentProgress | null>;
   mistakes(limit: number): Promise<StudentMistake[]>;
   plan(): Promise<StudentPlan | null>;
+  /** Builds a study plan from what we know of the student, checks it, saves it (it replaces the last one) and gives it back. */
+  createStudyPlan(opts: StudyPlanOptions): Promise<StudyPlanResult>;
+  /** The saved study plan, worked out for today. Null if they have none. */
+  studyPlan(): Promise<PlanView | null>;
   /** The newest current-affairs notes, or the ones about a topic. Public site content, the same for every student. */
   currentAffairs(topic: string | null, limit: number): Promise<CurrentAffairNote[]>;
   currentAffairDetail(idOrSlug: string): Promise<CurrentAffairDetail | null>;
@@ -174,6 +186,48 @@ export function buildStudentTools(): AssistantTool[] {
       async run(_args, ctx) {
         const plan = await student(ctx).plan();
         return { text: json(plan ?? { hasPlan: false, note: 'They have no saved study plan yet.' }) };
+      },
+    },
+    {
+      name: 'create_study_plan',
+      statusLabel: 'Building your study plan…',
+      description:
+        'Builds and saves a day-by-day study plan for this student, from their exam, exam date, daily hours, weak subjects and the topics they have not finished yet. Code builds and checks it; you explain it. ' +
+        'It replaces any plan they had, so use it again to change the hours, the length, the exam date or the weak subject. Call it only when their latest message asks for a plan or a change to it, or says yes to your offer. ' +
+        'horizon: week, month, 3 months or 6 months. Leave it out and it is chosen from the time left to their exam. hours_per_day: only when they told you; otherwise their saved hours are used.',
+      inputSchema: obj({
+        horizon: { type: 'string', enum: HORIZONS, description: 'How long the plan runs.' },
+        hours_per_day: { type: 'number', description: 'Hours they can study a day, 1 to 10. Only if they said so.' },
+        weak_subjects: { type: 'array', items: { type: 'string' }, description: 'Subjects they say are weak, at most 3.' },
+      }),
+      schema: z.object({
+        horizon: z.enum(HORIZONS as [Horizon, ...Horizon[]]).optional(),
+        hours_per_day: z.number().min(1).max(10).optional(),
+        weak_subjects: z.array(z.string().trim().min(1).max(40)).max(3).optional(),
+      }),
+      async run(args, ctx) {
+        const result = await student(ctx).createStudyPlan({
+          horizon: (args.horizon as Horizon | undefined) ?? null,
+          hoursPerDay: (args.hours_per_day as number | undefined) ?? null,
+          weakSubjects: (args.weak_subjects as string[] | undefined) ?? [],
+        });
+        if (!result.ok) return { text: json({ saved: false, reason: result.error, note: 'Tell them what is missing in plain words and ask for it. Do not make a plan up.' }), isError: true };
+        const v = result.view;
+        return {
+          text: json({ saved: true, assumed: result.assumed, plan: v, note: 'Explain it in a few plain sentences: the phases with their dates, what a normal day looks like (use today and nextDays), and anything in notes. Say what you assumed. Do not promise a result.' }),
+          record: `Saved a ${v.horizon} study plan from ${v.startDate} to ${v.endDate}.`,
+        };
+      },
+    },
+    {
+      name: 'get_study_plan',
+      statusLabel: 'Opening your study plan…',
+      description: "Their saved study plan: the phases, what is on today, the next few days and this week's aim. Use it for \"what should I study today\" and \"what is next on my plan\" when they have a plan. If they have none it says so.",
+      inputSchema: obj({}),
+      schema: z.object({}),
+      async run(_args, ctx) {
+        const view = await student(ctx).studyPlan();
+        return { text: json(view ?? { hasPlan: false, note: 'They have no study plan yet. Offer to make one, or use get_todays_plan for their older weekly routine.' }) };
       },
     },
     {

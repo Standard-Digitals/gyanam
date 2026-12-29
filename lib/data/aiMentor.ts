@@ -1311,7 +1311,7 @@ async function createCounsellorLead(name: string, phone: string, email: string |
 /** Maps however a student names a subject ("general studies", "maths", "GK") to the names the rest
  * of the plan machinery (today's topics, mistakes, accuracy) already uses, so a plan built from
  * their own words still lines up with everything else. Anything unrecognised is kept as typed. */
-function canonicalPlanSubject(raw: string): string {
+export function canonicalPlanSubject(raw: string): string {
   const s = raw.trim().toLowerCase();
   if (/\b(quant|math|maths|mathematics|aptitude|numerical)\b/.test(s)) return 'Quantitative Aptitude';
   if (/\b(reason|reasoning|logical|logic)\b/.test(s)) return 'Reasoning';
@@ -1323,7 +1323,7 @@ function canonicalPlanSubject(raw: string): string {
 /** What an exam's plan should cover when the student hasn't named a focus: the defence exams
  * (CDS/NDA/AFCAT...) test English, General Knowledge and Elementary Mathematics — not the
  * Reasoning-heavy SSC-style set the generic schedule uses. */
-function defaultPlanSubjects(targetExam: string | null): string[] {
+export function defaultPlanSubjects(targetExam: string | null): string[] {
   if (targetExam && /\b(cds|nda|afcat|capf|ssb|agniveer)\b/i.test(targetExam)) return ['English', 'General Awareness', 'Quantitative Aptitude'];
   return CORE_SUBJECTS;
 }
@@ -2205,4 +2205,23 @@ export async function sendChatMessage(
     });
   }
   return { messages: reply, suggestions };
+}
+
+/** The topics a study plan has to cover, subject by subject, in teaching order: the student's own course when they have one,
+ * a generic syllabus for their exam when they do not, and the topics they have already finished left out. */
+export async function planTopicsFor(userId: string, targetExam: string | null): Promise<{ subject: string; topics: string[] }[]> {
+  const enrollment = await prisma.enrollment.findFirst({ where: { userId, status: 'ACTIVE' }, orderBy: { enrolledAt: 'desc' }, select: { courseId: true } });
+  const courseId = enrollment?.courseId ?? null;
+  const sequence = await fullTopicSequence(courseId, targetExam);
+  const finished = new Set<string>();
+  if (courseId) {
+    const bySubject = await chapterTopicsBySubject(courseId);
+    const ids = [...bySubject.values()].flatMap((list) => list.map((t) => t.id));
+    if (ids.length > 0) {
+      const rows = await prisma.topicProgress.findMany({ where: { userId, topicId: { in: ids } }, select: { topicId: true } });
+      const doneIds = new Set(rows.map((r) => r.topicId));
+      for (const list of bySubject.values()) for (const t of list) if (doneIds.has(t.id)) finished.add(t.title);
+    }
+  }
+  return defaultPlanSubjects(targetExam).map((subject) => ({ subject, topics: (sequence.get(subject) ?? []).filter((t) => !finished.has(t)) }));
 }

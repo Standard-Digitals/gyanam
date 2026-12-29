@@ -69,6 +69,7 @@ async function main() {
     const counsellor = student.requests.filter((q) => q.kind === 'counsellor').length;
     if (s.doubts !== undefined && doubts !== s.doubts) why.push(`sent ${doubts} doubt(s) to a teacher, expected ${s.doubts}`);
     if (s.counsellor !== undefined && counsellor !== s.counsellor) why.push(`sent ${counsellor} request(s) to the counsellors, expected ${s.counsellor}`);
+    if (s.plans !== undefined && student.plans.length !== s.plans) why.push(`saved ${student.plans.length} plan(s), expected ${s.plans}`);
     if (why.length) failed++;
     console.log(`${why.length ? 'FAIL' : 'ok  '}  ${s.id.padEnd(10)} ${why.join('; ')}`);
     report.push(`## ${why.length ? 'FAIL' : 'ok'}: ${s.id} (${s.group})`, ...lines, student.requests.length ? `_requests sent: ${student.requests.map((q) => `${q.kind}: ${q.text.slice(0, 80)}`).join(' | ')}_` : '', why.length ? `\n**Problems:** ${why.join('; ')}` : '', '');

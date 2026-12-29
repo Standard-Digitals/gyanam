@@ -69,7 +69,8 @@ see the audit-driven items below for what's next.
 
 - [x] Reads the signed-in student's own profile, courses, progress, mistakes and plan; sends doubts to teachers and requests to counsellors as tickets (30/30 eval).
 - [x] **Current affairs, practice questions and test series** (2026-12-29): `get_current_affairs`, `get_current_affair_detail` (the site's own notes, never from memory), `get_practice_question` (one MCQ from the quiz bank, answer kept back until the student replies), `list_my_tests` (mock tests and quizzes, taken or not, last accuracy). Links to site pages show as links in the chat. No schema change. Eval: 8 new scenarios (st-ca, st-qz, st-test).
-- [ ] Course-content answers (lesson text is not stored yet), a study-plan engine, reminders (needs an email/SMS decision).
+- [x] **Study plan engine** (2026-12-29): `lib/studyPlan.ts` builds a day-by-day plan (1 week, 1 month, 3 or 6 months) from the exam date, daily hours, weak subjects and the topics not yet finished, then checks it (no day over the student's minutes, every topic taught once or named as not covered, a test every Sunday, phases with no gap). Revision comes back 1, 3, 7 and 21 days after a topic. Only the input is stored (`User.studyPlan`); the days are worked out when asked for. Tools `create_study_plan` and `get_study_plan`; the older My Plan tab is kept in step. **Needs `npx prisma db push` + `npx prisma generate` on deploy** (new column). Not built: ticking tasks off, moving one day, a weekly automatic re-plan.
+- [ ] Course-content answers (lesson text is not stored yet), reminders (needs an email/SMS decision).
 
 ## Chatbot audit (2026-10-28)
 

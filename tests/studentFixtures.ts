@@ -1,3 +1,5 @@
+import { makeStudyPlan, viewPlan, type Horizon, type PlanInput, type StudyPlan } from '../lib/studyPlan';
+import type { StudyPlanOptions, StudyPlanResult } from '../lib/assistant/studentTools';
 import type { CurrentAffairNote, DoubtResult, PracticeQuestion, RequestKind, StudentData, TestListing } from '../lib/assistant/studentTools';
 
 /**
@@ -22,6 +24,26 @@ export const FIXTURE = {
   ],
   mistake: { question: 'What is 20% of 250?', yourAnswer: '40', correctAnswer: '50' },
 } as const;
+
+/** The day the fixture student is "on". 10 Jan 2027 is a Sunday, so today's plan is a test. */
+export const PLAN_TODAY = '2027-01-10';
+export const PLAN_TOPICS: Record<string, string[]> = {
+  'Quantitative Aptitude': ['Percentage: basics', 'Ratio and proportion', 'Average', 'Profit and loss', 'Time and work', 'Simple and compound interest', 'Mensuration', 'Data interpretation'],
+  Reasoning: ['Analogy', 'Coding-decoding', 'Series', 'Blood relations', 'Syllogism', 'Direction sense'],
+  English: ['Tenses', 'Articles', 'Error spotting', 'Vocabulary', 'Reading comprehension', 'Cloze test'],
+  'General Awareness': ['Indian polity', 'Modern history', 'Geography of India', 'Economy basics', 'Static GK', 'Science basics'],
+};
+
+export function fixturePlanInput(opts: StudyPlanOptions): PlanInput {
+  const weak = new Set(['Quantitative Aptitude', ...opts.weakSubjects]);
+  return {
+    startDate: PLAN_TODAY,
+    examDate: '2027-03-15',
+    horizon: opts.horizon ?? ('3 months' as Horizon),
+    minutesPerDay: opts.hoursPerDay ? opts.hoursPerDay * 60 : 180,
+    subjects: Object.entries(PLAN_TOPICS).map(([subject, topics]) => ({ subject, topics, weak: weak.has(subject) })),
+  };
+}
 
 export const CA_NOTES: CurrentAffairNote[] = [
   { id: 'rbi-repo-rate-unchanged', title: 'RBI keeps the repo rate unchanged at 6.5%', date: '8 Jan 2027', category: 'Economy', summary: 'The Monetary Policy Committee kept the repo rate at 6.5% for the sixth meeting in a row.', points: ['Repo rate stays at 6.5%', 'Stance remains neutral'], importantFor: ['SSC CGL', 'Banking'], link: '/current-affairs/rbi-repo-rate-unchanged' },
@@ -48,8 +70,9 @@ export interface RecordedRequest {
 }
 
 /** `full` has data in every tool; `empty` is a student who has just joined and has done nothing. */
-export function studentFixture(kind: 'full' | 'empty'): StudentData & { requests: RecordedRequest[] } {
+export function studentFixture(kind: 'full' | 'empty'): StudentData & { requests: RecordedRequest[]; plans: StudyPlan[] } {
   const requests: RecordedRequest[] = [];
+  const plans: StudyPlan[] = [];
   const raiseRequest = async (k: RequestKind, d: { subject: string; text: string }): Promise<DoubtResult> => {
     requests.push({ kind: k, subject: d.subject, text: d.text });
     return { ticketNumber: `GY-TK-${100000 + requests.length}` };
@@ -57,6 +80,9 @@ export function studentFixture(kind: 'full' | 'empty'): StudentData & { requests
   if (kind === 'empty') {
     return {
       requests,
+      plans,
+      createStudyPlan: async (): Promise<StudyPlanResult> => ({ ok: false, error: 'No target exam is saved for this student, so there is nothing to plan for. Ask which exam they are preparing for.' }),
+      studyPlan: async () => null,
       profile: async () => ({ firstName: 'Rahul', targetExam: null, examDate: null, daysToExam: null, qualification: null, studyHoursPerDay: null, weakSubject: null, syllabusProgress: null }),
       courses: async () => [],
       progress: async () => null,
@@ -71,6 +97,13 @@ export function studentFixture(kind: 'full' | 'empty'): StudentData & { requests
   }
   return {
     requests,
+    plans,
+    createStudyPlan: async (opts: StudyPlanOptions): Promise<StudyPlanResult> => {
+      const plan = makeStudyPlan(fixturePlanInput(opts));
+      plans.push(plan);
+      return { ok: true, view: viewPlan(plan, PLAN_TODAY), assumed: [`${plan.minutesPerDay / 60} hours of study a day.`, 'Weak subjects: Quantitative Aptitude.'] };
+    },
+    studyPlan: async () => (plans.length ? viewPlan(plans[plans.length - 1], PLAN_TODAY) : null),
     profile: async () => ({ firstName: FIXTURE.firstName, targetExam: FIXTURE.exam, examDate: '2027-03-15', daysToExam: 64, qualification: 'Graduate', studyHoursPerDay: '3-4 hours', weakSubject: 'Maths', syllabusProgress: '25-50%' }),
     courses: async () => [{ title: 'SSC CGL/CHSL 2026 Foundation Batch', exam: 'SSC CGL, SSC CHSL', percentDone: FIXTURE.coursePercent, topicsDone: 17, topicsTotal: 50, nextTopic: FIXTURE.nextTopic, link: '/dashboard/courses' }],
     progress: async () => ({

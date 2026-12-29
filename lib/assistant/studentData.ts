@@ -4,8 +4,9 @@ import { getBasicProgress } from '@/lib/data/myProgress';
 import { getRecentMistakes, getUserRank } from '@/lib/data/performance';
 import { getCourseProgressMap } from '@/lib/data/courseProgress';
 import { getQuizStreak } from '@/lib/data/dashboardAlerts';
-import { attachTodaysTopics, normalizeWeeklySchedule } from '@/lib/data/aiMentor';
-import type { CurrentAffairDetail, CurrentAffairNote, DoubtResult, PracticeQuestion, RequestKind, StudentCourse, StudentData, StudentMistake, StudentPlan, StudentProfile, StudentProgress, TestListing } from '@/lib/assistant/studentTools';
+import { attachTodaysTopics, canonicalPlanSubject, normalizeWeeklySchedule, planTopicsFor } from '@/lib/data/aiMentor';
+import { addDays, daysBetween, horizonFor, makeStudyPlan, PlanError, viewPlan, weeklyScheduleFrom, buildStudyPlan, type PlanInput, type PlanView } from '@/lib/studyPlan';
+import type { StudyPlanOptions, StudyPlanResult, CurrentAffairDetail, CurrentAffairNote, DoubtResult, PracticeQuestion, RequestKind, StudentCourse, StudentData, StudentMistake, StudentPlan, StudentProfile, StudentProgress, TestListing } from '@/lib/assistant/studentTools';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How many requests of each kind one student may send in a day, so the teachers' and counsellors' inboxes cannot be flooded. */
@@ -25,6 +26,24 @@ export function daysUntil(examDate: string | null, now = new Date()): number | n
 }
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+/** What the student chose in "how many hours do you study a day" at sign-up, in minutes. */
+const HOURS_CHOICE_MINUTES: Record<string, number> = { 'Less than 1 hour': 45, '1-2 hours': 90, '2-4 hours': 180, '4+ hours': 240 };
+const DEFAULT_PLAN_MINUTES = 120;
+
+/** Today's date in India, as YYYY-MM-DD, whatever the server's clock zone is. */
+export function istToday(now = new Date()): string {
+  return new Date(now.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** The exam date the student typed ("15 March 2027", "March 2027"), as YYYY-MM-DD, or null if it is not a date or is already past. */
+export function examDateFrom(text: string | null, today: string): string | null {
+  if (!text) return null;
+  const d = new Date(text);
+  if (Number.isNaN(d.getTime())) return null;
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return iso > today ? iso : null;
+}
 
 /** Does one of these exam names (a quiz's categories) mention the student's exam, in either direction? "SSC CGL" matches "SSC CGL, SSC CHSL". */
 export function examMatches(categories: string[], exam: string | null): boolean {
@@ -222,6 +241,52 @@ export function prismaStudentData(userId: string): StudentData {
         ...(quizFit.length ? quizFit : quizzes).slice(0, 6).map((q) => ({ kind: 'quiz' as const, title: q.title, exam: q.examCategory.join(', '), questions: q.totalQuestions, minutes: q.timeLimitMinutes, attempted: lastQuiz.has(q.id), lastAccuracy: lastQuiz.get(q.id) ?? null, link: '/daily-quiz' })),
       ];
       return rows;
+    },
+
+    async createStudyPlan(opts: StudyPlanOptions): Promise<StudyPlanResult> {
+      const u = await user();
+      if (!u?.targetExam) return { ok: false, error: 'No target exam is saved for this student, so there is nothing to plan for. Ask which exam they are preparing for.' };
+      const today = istToday();
+      const examDate = examDateFrom(u.examDate ?? null, today);
+      const assumed: string[] = [];
+      if (u.examDate && !examDate) assumed.push(`Their saved exam date ("${u.examDate}") is not a date we can use, so the plan does not stop at the exam.`);
+      if (!u.examDate) assumed.push('They have not given an exam date, so the plan is not tied to one.');
+      const horizon = opts.horizon ?? horizonFor(examDate ? daysBetween(today, examDate) : null);
+      let minutes = opts.hoursPerDay ? Math.round(opts.hoursPerDay * 60) : HOURS_CHOICE_MINUTES[u.studyHoursPerDay ?? ''] ?? null;
+      if (minutes === null) {
+        minutes = DEFAULT_PLAN_MINUTES;
+        assumed.push('They have not said how long they can study, so the plan assumes 2 hours a day.');
+      } else assumed.push(`${minutes / 60} hours of study a day${opts.hoursPerDay ? '' : ' (from their profile)'}.`);
+
+      const weak = new Set<string>();
+      for (const w of [u.weakSubject, ...opts.weakSubjects]) if (w) weak.add(canonicalPlanSubject(w));
+      const progress = await this.progress().catch(() => null);
+      if (progress?.weakestSubject) weak.add(canonicalPlanSubject(progress.weakestSubject.subject));
+      const topics = await planTopicsFor(userId, u.targetExam);
+      const input: PlanInput = { startDate: today, examDate, horizon, minutesPerDay: minutes, subjects: topics.map((t) => ({ ...t, weak: weak.has(t.subject) })) };
+      try {
+        const plan = makeStudyPlan(input);
+        await prisma.user.update({
+          where: { id: userId },
+          data: { studyPlan: { version: 1, createdAt: new Date().toISOString(), input } as unknown as object, dailyScheduleBlocks: weeklyScheduleFrom(plan) as unknown as object },
+        });
+        if (weak.size > 0) assumed.push(`Weak subjects: ${[...weak].join(', ')}.`);
+        return { ok: true, view: viewPlan(plan, today), assumed };
+      } catch (err) {
+        if (err instanceof PlanError) return { ok: false, error: err.message };
+        throw err;
+      }
+    },
+
+    async studyPlan(): Promise<PlanView | null> {
+      const u = await user();
+      const saved = u?.studyPlan as { input?: PlanInput } | null | undefined;
+      if (!saved?.input) return null;
+      try {
+        return viewPlan(buildStudyPlan(saved.input), istToday());
+      } catch {
+        return null;
+      }
     },
 
     async raiseRequest(kind, { subject, text }): Promise<DoubtResult> {
