@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { X, Phone, Lock, ArrowRight, ShieldCheck, CheckCircle2, Sparkles } from 'lucide-react';
 import { GyanamLogo } from '../GyanamLogo';
 
@@ -13,6 +13,7 @@ interface AuthModalProps {
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialMode = 'login' }) => {
   const router = useRouter();
+  const pathname = usePathname();
   const [mode, setMode] = useState<'login' | 'signup'>(initialMode);
   const [step, setStep] = useState<'phone' | 'otp' | 'success'>('phone');
   const [phone, setPhone] = useState('');
@@ -66,11 +67,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, initialMo
       if (!res.ok) throw new Error(data.error || 'Invalid OTP');
       setStep('success');
       router.refresh();
+      // From the home page a new login goes straight to the dashboard; anywhere else the visitor stays on the page they were on.
+      const fromHome = pathname === '/';
       setTimeout(() => {
         onClose();
         setStep('phone');
         setOtp(['', '', '', '']);
-        router.push('/dashboard');
+        if (fromHome) router.push('/dashboard');
       }, 2000);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
