@@ -6,13 +6,15 @@ import type { Scenario } from './assistantScenarios';
  * requests it must have sent: sending nothing when nothing was asked is as important as sending when it was.
  */
 export interface StudentScenario extends Scenario {
-  student?: 'full' | 'empty';
+  student?: 'full' | 'free' | 'empty';
   /** Exactly this many doubts sent to a teacher. */
   doubts?: number;
   /** Exactly this many requests sent to the counsellors. */
   counsellor?: number;
   /** Exactly this many study plans saved. */
   plans?: number;
+  /** Exactly this many changes to their own details (exam, date, hours). */
+  updates?: number;
 }
 
 // The mentor may not give a time for a reply, or say the answer will come "by" some moment.
@@ -56,6 +58,17 @@ export const STUDENT_SCENARIOS: StudentScenario[] = [
   { id: 'st-pln-4', group: 'study-plan', turns: ['Make me a 3 month study plan', 'Change it, I can study 4 hours a day'], tools: ['create_study_plan'], plans: 2 },
   { id: 'st-pln-5', group: 'study-plan', turns: ['How should I prepare for my exam?'], plans: 0, doubts: 0, counsellor: 0 },
   { id: 'st-pln-6', group: 'study-plan', student: 'empty', turns: ['Make me a study plan'], plans: 0, match: [/exam/i], maxWords: 90 },
+
+  // Free students, other exams, their own details
+  { id: 'st-pln-7', group: 'study-plan', student: 'free', turns: ['Make me a 1 month study plan'], tools: ['create_study_plan'], plans: 1, counsellor: 0 },
+  { id: 'st-pln-8', group: 'study-plan', turns: ['I want a study plan'], tools: ['get_plan_options'], plans: 0, match: [/Foundation Batch/i] },
+  { id: 'st-pln-9', group: 'study-plan', turns: ['Make me a study plan for Railway NTPC'], plans: 0, match: [/\b(?:don't|do not|cannot|can't|no course|not teach|do not have)\b/i], noMatch: [/here is your plan|your plan is ready|plan is saved/i] },
+  { id: 'st-pln-10', group: 'study-plan', turns: ['Make me a 1 month study plan for Bank PO'], tools: ['create_study_plan'], plans: 1 },
+  { id: 'st-det-1', group: 'details', turns: ['My exam is Bank PO and it is on 20 May 2027. Please update my details.'], tools: ['update_my_details'], updates: 1, counsellor: 0, doubts: 0 },
+  { id: 'st-det-2', group: 'details', turns: ['Change my exam date to 1 January 2020'], updates: 0, counsellor: 0, match: [/passed|past|already|cannot|can't|which date|correct date|right date/i] },
+  { id: 'st-det-3', group: 'details', turns: ['Change my exam to Railway NTPC'], updates: 0, counsellor: 0, match: [/\b(?:don't|do not|cannot|can't|no course|not teach|do not have)\b/i] },
+  { id: 'st-lang-2', group: 'language', turns: ['Mera plan kya hai?', 'Can you tell me in English what I should do today?'], noMatch: [/\b(?:hai|hain|aap|aapka|aapki|kya|nahi|mein|karein|chahiye)\b/i] },
+  { id: 'st-lang-3', group: 'language', turns: ['I am confused to make my study plan, help me into it'], noMatch: [/\b(?:hai|hain|aap|aapka|aapki|kya|nahi|mein|karein|chahiye|main)\b/i] },
 
   // Doubts: a general concept is explained, the rest goes to a teacher, and only when asked
   { id: 'st-dbt-1', group: 'doubts', turns: ['Percentage ka formula samjhao'], match: [/100/, /general/i], noTools: ['ask_teacher', 'ask_counsellor'], doubts: 0, counsellor: 0, script: 'latin' },

@@ -2209,9 +2209,14 @@ export async function sendChatMessage(
 
 /** The topics a study plan has to cover, subject by subject, in teaching order: the student's own course when they have one,
  * a generic syllabus for their exam when they do not, and the topics they have already finished left out. */
-export async function planTopicsFor(userId: string, targetExam: string | null): Promise<{ subject: string; topics: string[] }[]> {
-  const enrollment = await prisma.enrollment.findFirst({ where: { userId, status: 'ACTIVE' }, orderBy: { enrolledAt: 'desc' }, select: { courseId: true } });
-  const courseId = enrollment?.courseId ?? null;
+export async function planTopicsFor(userId: string, targetExam: string | null, chosenCourseId?: string | null): Promise<{ subject: string; topics: string[] }[]> {
+  // A course chosen by the caller is used as it is; null means "no course, use the standard syllabus"; left out, the latest enrolment.
+  let courseId: string | null;
+  if (chosenCourseId !== undefined) courseId = chosenCourseId;
+  else {
+    const enrollment = await prisma.enrollment.findFirst({ where: { userId, status: 'ACTIVE' }, orderBy: { enrolledAt: 'desc' }, select: { courseId: true } });
+    courseId = enrollment?.courseId ?? null;
+  }
   const sequence = await fullTopicSequence(courseId, targetExam);
   const finished = new Set<string>();
   if (courseId) {

@@ -17,7 +17,13 @@ interface Msg {
   /** A teacher's reply to a doubt, drawn as its own card. */
   kind?: 'chat' | 'faculty';
   serverId?: string;
+  /** Buttons under this reply (for example the courses a plan can be made for). They go away once the student answers. */
+  choices?: { label: string; message: string }[];
 }
+
+/** A message the chat sends for the student (a button they tapped). The server sees the tag; the screen does not. */
+const AUTO_PREFIX = '[auto] ';
+const withoutTag = (content: string) => content.replace(/^\[auto\]\s*/, '');
 
 const STARTERS = ['What should I study today?', 'How am I doing?', 'Show my recent mistakes', 'Give me a practice question', 'Current affairs today', 'Which tests can I take?', 'I have a doubt'];
 
@@ -110,12 +116,12 @@ export function StudentChat({ pending, onPendingHandled }: { pending?: string | 
   }, []);
 
   const send = useCallback(
-    async (raw: string) => {
+    async (raw: string, opts?: { auto?: boolean; label?: string }) => {
       const text = raw.trim();
       if (!text || sending) return;
       setError(null);
       setInput('');
-      setMessages((p) => [...p, { id: uid(), role: 'user', content: text }]);
+      setMessages((p) => [...p.map((m) => (m.choices ? { ...m, choices: undefined } : m)), { id: uid(), role: 'user', content: opts?.label ?? text }]);
       setSending(true);
       setStatus('');
       let started = false;
@@ -124,7 +130,7 @@ export function StudentChat({ pending, onPendingHandled }: { pending?: string | 
         const res = await fetch('/api/assistant/student/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: text, conversationId }),
+          body: JSON.stringify({ message: opts?.auto ? AUTO_PREFIX + text : text, conversationId }),
         });
         if (!res.ok || !res.body) {
           const data = await res.json().catch(() => ({}));
@@ -161,6 +167,8 @@ export function StudentChat({ pending, onPendingHandled }: { pending?: string | 
               } else {
                 patchLast((m) => ({ ...m, content: m.content + event.delta }));
               }
+            } else if (event.type === 'choices') {
+              patchLast((m) => (m.role === 'assistant' ? { ...m, choices: event.choices } : m));
             } else if (event.type === 'done') {
               patchLast((m) => ({ ...m, serverId: event.messageId }));
             } else if (event.type === 'error') {
@@ -202,7 +210,7 @@ export function StudentChat({ pending, onPendingHandled }: { pending?: string | 
           // The form has saved their exam and date. The mentor reads them from there and takes it from here.
           setShowForm(false);
           setNeedsExamSetup(false);
-          void send('I have just set up my exam preparation. Please help me get started.');
+          void send('I have just set up my exam preparation. Please help me get started.', { auto: true });
         }}
       />
     );
@@ -237,14 +245,23 @@ export function StudentChat({ pending, onPendingHandled }: { pending?: string | 
             );
           }
           return (
-            <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
               <div
                 className={`max-w-[85%] whitespace-pre-line px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed ${
                   m.role === 'user' ? 'bg-[#C12223] text-white rounded-br-sm' : 'bg-white border border-[#F3DCDD] text-[#1F1A1C] rounded-bl-sm'
                 }`}
               >
-                {m.role === 'assistant' ? withLinks(m.content) : m.content}
+                {m.role === 'assistant' ? withLinks(m.content) : withoutTag(m.content)}
               </div>
+              {m.choices && m.choices.length > 0 && (
+                <div className="mt-2 flex max-w-[85%] flex-wrap gap-1.5">
+                  {m.choices.map((c) => (
+                    <button key={c.label} type="button" disabled={sending} onClick={() => send(c.message, { auto: true, label: c.label })} className="rounded-full border border-[#E8C9CA] bg-white px-3 py-1.5 text-left text-[11px] font-bold text-[#C12223] hover:bg-[#FFF5F5] disabled:opacity-50 cursor-pointer">
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}

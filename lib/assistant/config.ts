@@ -51,6 +51,8 @@ export function limits() {
   return {
     perMinute: num(process.env.ASSISTANT_RATE_PER_MIN, 8),
     perVisitorDaily: num(process.env.ASSISTANT_VISITOR_DAILY, 60),
+    /** Messages a day for a student who has not bought a course (a student with a course gets perVisitorDaily x 3). */
+    freeStudentDaily: num(process.env.ASSISTANT_FREE_STUDENT_DAILY, 30),
     perIpDaily: num(process.env.ASSISTANT_IP_DAILY, 300),
     dailyCapUsd: num(process.env.ASSISTANT_DAILY_CAP_USD, 5),
     monthlyCapUsd: num(process.env.ASSISTANT_MONTHLY_CAP_USD, 100),

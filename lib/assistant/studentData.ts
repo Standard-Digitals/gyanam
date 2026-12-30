@@ -6,7 +6,7 @@ import { getCourseProgressMap } from '@/lib/data/courseProgress';
 import { getQuizStreak } from '@/lib/data/dashboardAlerts';
 import { attachTodaysTopics, canonicalPlanSubject, normalizeWeeklySchedule, planTopicsFor } from '@/lib/data/aiMentor';
 import { addDays, daysBetween, horizonFor, makeStudyPlan, PlanError, viewPlan, weeklyScheduleFrom, buildStudyPlan, type PlanInput, type PlanView } from '@/lib/studyPlan';
-import type { StudyPlanOptions, StudyPlanResult, CurrentAffairDetail, CurrentAffairNote, DoubtResult, PracticeQuestion, RequestKind, StudentCourse, StudentData, StudentMistake, StudentPlan, StudentProfile, StudentProgress, TestListing } from '@/lib/assistant/studentTools';
+import type { DetailsResult, DetailsUpdate, PlanOptions, StudyPlanOptions, StudyPlanResult, CurrentAffairDetail, CurrentAffairNote, DoubtResult, PracticeQuestion, RequestKind, StudentCourse, StudentData, StudentMistake, StudentPlan, StudentProfile, StudentProgress, TestListing } from '@/lib/assistant/studentTools';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How many requests of each kind one student may send in a day, so the teachers' and counsellors' inboxes cannot be flooded. */
@@ -55,6 +55,42 @@ export function examMatches(categories: string[], exam: string | null): boolean 
   });
 }
 
+const looseSame = (a: string, b: string) => {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  return x.length >= 3 && y.length >= 3 && (x.includes(y) || y.includes(x));
+};
+
+/** Do we have a course for this exam? "CDS" matches a course whose exams are "CDS, AFCAT, NDA, CAPF"; "Railway" matches nothing if we have no railway course. */
+export function examInCatalog(exam: string, rows: { targetExam: string; category: string[] }[]): boolean {
+  if (exam.trim().length < 3) return false;
+  return rows.some((r) => [r.targetExam, ...r.targetExam.split(','), ...r.category].some((t) => looseSame(t, exam)));
+}
+
+/** The exam names we teach, one each ("SSC CGL, SSC CHSL" gives two), for the buttons. */
+export function examNames(targetExams: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const t of targetExams) {
+    for (const part of t.split(',')) {
+      const name = part.trim();
+      if (name && !seen.has(name.toLowerCase())) {
+        seen.add(name.toLowerCase());
+        out.push(name);
+      }
+    }
+  }
+  return out;
+}
+
+/** How many hours a day they say, as the choice the sign-up form offers. */
+export function hoursChoice(hours: number): string {
+  if (hours < 1) return 'Less than 1 hour';
+  if (hours <= 2) return '1-2 hours';
+  if (hours <= 4) return '2-4 hours';
+  return '4+ hours';
+}
+
 interface RawQuestion {
   type?: string;
   question?: string;
@@ -79,6 +115,20 @@ export function askableQuestions(raw: unknown): { question: string; options: str
 /** The student's own data. Everything is looked up by the id given here, which comes from their login and from nowhere else. */
 export function prismaStudentData(userId: string): StudentData {
   const user = () => prisma.user.findUnique({ where: { id: userId } });
+
+  /** The courses this student is enrolled in, newest first. */
+  const enrolledCourses = async () => {
+    const rows = await prisma.enrollment.findMany({ where: { userId, status: 'ACTIVE' }, orderBy: { enrolledAt: 'desc' }, select: { courseId: true }, take: 10 });
+    if (rows.length === 0) return [];
+    const courses = await prisma.course.findMany({ where: { id: { in: rows.map((r) => r.courseId) } }, select: { id: true, title: true, targetExam: true, category: true } });
+    return rows.flatMap((r) => courses.filter((c) => c.id === r.courseId));
+  };
+
+  /** An exam is "in our system" when we have a course for it, or the student is enrolled in one. */
+  const examKnown = async (exam: string, enrolled: { targetExam: string; category: string[] }[]) => {
+    const all = await prisma.course.findMany({ select: { targetExam: true, category: true } });
+    return examInCatalog(exam, [...enrolled, ...all]);
+  };
 
   return {
     async profile(): Promise<StudentProfile> {
@@ -245,33 +295,64 @@ export function prismaStudentData(userId: string): StudentData {
 
     async createStudyPlan(opts: StudyPlanOptions): Promise<StudyPlanResult> {
       const u = await user();
-      if (!u?.targetExam) return { ok: false, error: 'No target exam is saved for this student, so there is nothing to plan for. Ask which exam they are preparing for.' };
       const today = istToday();
-      const examDate = examDateFrom(u.examDate ?? null, today);
-      const assumed: string[] = [];
-      if (u.examDate && !examDate) assumed.push(`Their saved exam date ("${u.examDate}") is not a date we can use, so the plan does not stop at the exam.`);
-      if (!u.examDate) assumed.push('They have not given an exam date, so the plan is not tied to one.');
+      const enrolled = await enrolledCourses();
+
+      // What the plan is for: a chosen enrolled course, an exam they named, or the exam on their profile.
+      let exam: string | null = null;
+      let course: (typeof enrolled)[number] | null = null;
+      if (opts.course) {
+        course = enrolled.find((c) => looseSame(c.title, opts.course as string)) ?? null;
+        if (!course) return { ok: false, error: `"${opts.course}" is not one of the courses they are enrolled in.` };
+        exam = course.targetExam;
+      } else if (opts.exam) {
+        exam = opts.exam.trim();
+      } else {
+        exam = u?.targetExam ?? null;
+        if (!exam) return { ok: false, error: 'No target exam is saved for this student, so there is nothing to plan for. Ask which exam they are preparing for.' };
+      }
+      if (!course) {
+        if (!(await examKnown(exam, enrolled))) return { ok: false, error: `We do not have a course for ${exam}, so we cannot make a plan for it. Say so kindly. If they like, they can pick one of the exams we do teach.` };
+        course = enrolled.find((c) => [c.targetExam, ...c.targetExam.split(','), ...c.category].some((t) => looseSame(t, exam as string))) ?? null;
+      }
+      const sameAsProfile = Boolean(u?.targetExam && looseSame(u.targetExam, exam));
+
+      // The exam date: the one they just gave, or the one on their profile when the plan is for that exam.
+      const assumed: string[] = [`This plan is for ${course ? `their course ${course.title}` : `the exam ${exam}`}.`];
+      let examDate: string | null = null;
+      if (opts.examDate) {
+        examDate = examDateFrom(opts.examDate, today);
+        if (!examDate) return { ok: false, error: `"${opts.examDate}" has already passed or is not a date I can read. Ask them for the exam date with day, month and year.` };
+      } else if (sameAsProfile) {
+        examDate = examDateFrom(u?.examDate ?? null, today);
+      }
+      if (!examDate) {
+        const saved = sameAsProfile ? u?.examDate : null;
+        assumed.push(saved ? `Their saved exam date ("${saved}") has passed or is not a date we can use, so the plan is not tied to an exam date.` : 'There is no exam date, so the plan is not tied to one.');
+      }
       const horizon = opts.horizon ?? horizonFor(examDate ? daysBetween(today, examDate) : null);
-      let minutes = opts.hoursPerDay ? Math.round(opts.hoursPerDay * 60) : HOURS_CHOICE_MINUTES[u.studyHoursPerDay ?? ''] ?? null;
+      let minutes = opts.hoursPerDay ? Math.round(opts.hoursPerDay * 60) : HOURS_CHOICE_MINUTES[u?.studyHoursPerDay ?? ''] ?? null;
       if (minutes === null) {
         minutes = DEFAULT_PLAN_MINUTES;
         assumed.push('They have not said how long they can study, so the plan assumes 2 hours a day.');
       } else assumed.push(`${minutes / 60} hours of study a day${opts.hoursPerDay ? '' : ' (from their profile)'}.`);
 
       const weak = new Set<string>();
-      for (const w of [u.weakSubject, ...opts.weakSubjects]) if (w) weak.add(canonicalPlanSubject(w));
+      for (const w of [sameAsProfile ? u?.weakSubject : null, ...opts.weakSubjects]) if (w) weak.add(canonicalPlanSubject(w));
       const progress = await this.progress().catch(() => null);
       if (progress?.weakestSubject) weak.add(canonicalPlanSubject(progress.weakestSubject.subject));
-      const topics = await planTopicsFor(userId, u.targetExam);
+      // The topics: the chosen course's own lessons when there is one, otherwise the standard syllabus for the exam.
+      const topics = await planTopicsFor(userId, exam, course ? course.id : null);
       const input: PlanInput = { startDate: today, examDate, horizon, minutesPerDay: minutes, subjects: topics.map((t) => ({ ...t, weak: weak.has(t.subject) })) };
       try {
         const plan = makeStudyPlan(input);
         await prisma.user.update({
           where: { id: userId },
-          data: { studyPlan: { version: 1, createdAt: new Date().toISOString(), input } as unknown as object, dailyScheduleBlocks: weeklyScheduleFrom(plan) as unknown as object },
+          data: { studyPlan: { version: 1, createdAt: new Date().toISOString(), input, exam, courseTitle: course?.title ?? null } as unknown as object, dailyScheduleBlocks: weeklyScheduleFrom(plan) as unknown as object },
         });
+        if (!course) assumed.push('It uses the standard syllabus for the exam. A course adds real lessons and teacher support.');
         if (weak.size > 0) assumed.push(`Weak subjects: ${[...weak].join(', ')}.`);
-        return { ok: true, view: viewPlan(plan, today), assumed };
+        return { ok: true, view: { ...viewPlan(plan, today), forExam: exam, forCourse: course?.title ?? null }, assumed };
       } catch (err) {
         if (err instanceof PlanError) return { ok: false, error: err.message };
         throw err;
@@ -280,13 +361,47 @@ export function prismaStudentData(userId: string): StudentData {
 
     async studyPlan(): Promise<PlanView | null> {
       const u = await user();
-      const saved = u?.studyPlan as { input?: PlanInput } | null | undefined;
+      const saved = u?.studyPlan as { input?: PlanInput; exam?: string | null; courseTitle?: string | null } | null | undefined;
       if (!saved?.input) return null;
       try {
-        return viewPlan(buildStudyPlan(saved.input), istToday());
+        return { ...viewPlan(buildStudyPlan(saved.input), istToday()), forExam: saved.exam ?? null, forCourse: saved.courseTitle ?? null };
       } catch {
         return null;
       }
+    },
+
+    async planOptions(): Promise<PlanOptions> {
+      const [u, enrolled, all] = await Promise.all([user(), enrolledCourses(), prisma.course.findMany({ select: { targetExam: true } })]);
+      return { savedExam: u?.targetExam ?? null, courses: enrolled.map((c) => ({ title: c.title, exam: c.targetExam })), examsWeHave: examNames(all.map((c) => c.targetExam)) };
+    },
+
+    async updateDetails(opts: DetailsUpdate): Promise<DetailsResult> {
+      const today = istToday();
+      const data: { targetExam?: string; examDate?: string; studyHoursPerDay?: string; weakSubject?: string } = {};
+      const changed: string[] = [];
+      if (opts.exam) {
+        const enrolled = await enrolledCourses();
+        if (!(await examKnown(opts.exam, enrolled))) return { ok: false, error: `We do not have a course for ${opts.exam}, so it cannot be saved as their target exam. Say so kindly.` };
+        data.targetExam = opts.exam.trim().slice(0, 60);
+        changed.push(`target exam: ${data.targetExam}`);
+      }
+      if (opts.examDate) {
+        const iso = examDateFrom(opts.examDate, today);
+        if (!iso) return { ok: false, error: `"${opts.examDate}" has already passed or is not a date I can read. Ask them for the exam date with day, month and year.` };
+        data.examDate = iso;
+        changed.push(`exam date: ${iso}`);
+      }
+      if (opts.hoursPerDay) {
+        data.studyHoursPerDay = hoursChoice(opts.hoursPerDay);
+        changed.push(`study time: ${data.studyHoursPerDay}`);
+      }
+      if (opts.weakSubject) {
+        data.weakSubject = canonicalPlanSubject(opts.weakSubject);
+        changed.push(`weak subject: ${data.weakSubject}`);
+      }
+      if (changed.length === 0) return { ok: false, error: 'There is nothing to change: no exam, date, hours or subject was given.' };
+      await prisma.user.update({ where: { id: userId }, data });
+      return { ok: true, changed, profile: await this.profile() };
     },
 
     async raiseRequest(kind, { subject, text }): Promise<DoubtResult> {

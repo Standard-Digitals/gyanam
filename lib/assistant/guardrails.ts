@@ -179,9 +179,41 @@ export function volunteersDiscount(reply: string, visitorText: string): boolean 
 const MENTIONS_PRICE = /(?:₹|\brs\.?)\s*\d|\b\d[\d,]*\s*(?:rupees|rupaye)\b/i;
 
 export interface ReplyProblem {
-  code: 'mixed_script' | 'details_first' | 'volunteers_discount' | 'claims_action' | 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump' | 'mentions_review';
+  code: 'wrong_language' | 'mixed_script' | 'details_first' | 'volunteers_discount' | 'claims_action' | 'ungrounded_price' | 'claims_human' | 'empty' | 'thin' | 'ignores_cards' | 'price_not_stated' | 'catalogue_dump' | 'mentions_review';
   /** Said to the model, so it can fix its own draft. */
   fixInstruction: string;
+}
+
+// Which language a text is in, for the one mistake that matters: an English message answered in Hindi or Hinglish.
+const HINGLISH_WORDS = new Set(
+  ('hai hain hoon ho hoga hogi aap aapka aapki aapke tum tumhara mein ka ke ki ko kya kyun kaise nahi nahin kar karo karna kijiye karein karen chahiye chahte bhi abhi aaj kal isliye lekin agar toh yeh yah woh wo tha thi raha rahi rahe sakta sakte sakti padhna batao bataiye dijiye dein diya hua hui matlab sirf bahut thoda ek aur jo jab phir mujhe mera meri mere humein hamare').split(' ')
+);
+const ENGLISH_WORDS = new Set(
+  ('the is are to me my i you what how can please help make want need plan for and of in on with this that do does am it a an have will about which when tell show give study today').split(' ')
+);
+
+export type WrittenIn = 'english' | 'hinglish' | 'hindi' | 'unknown';
+
+export function writtenIn(text: string): WrittenIn {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  const devanagari = text.match(/[\u0900-\u097F]/g) ?? [];
+  if (letters.length > 0 && devanagari.length / letters.length > 0.3) return 'hindi';
+  const words = text.toLowerCase().match(/[a-z']+/g) ?? [];
+  if (words.length < 4) return 'unknown';
+  const hing = words.filter((w) => HINGLISH_WORDS.has(w)).length;
+  const eng = words.filter((w) => ENGLISH_WORDS.has(w)).length;
+  if (hing >= 2 && hing / words.length >= 0.15) return 'hinglish';
+  if (hing === 0 && eng >= 2) return 'english';
+  if (hing <= 1 && eng / words.length >= 0.25) return 'english';
+  return 'unknown';
+}
+
+/** The person wrote plain English and the draft answers in Hindi or Hinglish. A message the chat sent itself ([auto], a tapped button) says nothing about their language. */
+export function languageMismatch(userText: string, reply: string): boolean {
+  if (userText.trimStart().startsWith('[auto]')) return false;
+  if (writtenIn(userText) !== 'english') return false;
+  const r = writtenIn(reply);
+  return r === 'hinglish' || r === 'hindi';
 }
 
 /** A word with Roman and Devanagari letters stuck together ("lagातार"): the model slipping between scripts. */
@@ -201,6 +233,12 @@ export function reviewReply(reply: string, toolResultTexts: string[], visitorTex
       fixInstruction:
         'This visitor has not shared their details yet, so do not give course details, a price, or a course card. If they chose or asked about one specific course, call ask_details_first with its slug ' +
         'and write one short sentence only: that we provide this course, and that to go further they should share their details. If they asked something general, answer it without prices or cards.',
+    });
+  }
+  if (languageMismatch(visitorText, reply)) {
+    problems.push({
+      code: 'wrong_language',
+      fixInstruction: 'The person wrote in English, but your draft is in Hindi or Hinglish. Write the whole reply in English, with the same content. The language of their latest message decides, not the language of earlier replies.',
     });
   }
   if (hasMixedScriptWord(reply)) {

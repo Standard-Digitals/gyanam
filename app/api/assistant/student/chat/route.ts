@@ -15,6 +15,7 @@ import { prismaStudentData } from '@/lib/assistant/studentData';
 import { studentContextText, studentSystemPrompt } from '@/lib/assistant/studentPrompt';
 import type { StreamEvent } from '@/lib/assistant/types';
 import { getCurrentUserProfile } from '@/lib/currentUser';
+import { prisma } from '@/lib/prisma';
 import { getSiteContact } from '@/lib/data/siteSettings';
 
 export const runtime = 'nodejs';
@@ -32,6 +33,7 @@ const ownerKey = (userId: string) => `student:${userId}`;
 const DAILY_FACTOR = 3;
 /** The tools of the website assistant that a student also needs: the FAQ and the faculty list. */
 const SHARED_TOOLS = new Set(['search_faq', 'get_faculty']);
+
 
 function fail(status: number, code: string, message: string, extra: Record<string, unknown> = {}) {
   return NextResponse.json({ error: message, code, ...extra }, { status });
@@ -68,9 +70,18 @@ export async function POST(req: NextRequest) {
   if (!fast.ok) return fail(429, 'rate_limited', 'You are sending messages very quickly. Please wait a few seconds and try again.', { retryAfterMs: fast.retryAfterMs });
 
   const contact = await getSiteContact();
+  // The courses they are enrolled in: the mentor is told, and a student with none (a free student) has a smaller daily allowance.
+  let courseTitles: string[] = [];
   try {
-    if ((await countVisitorMessagesToday(ownerKey(user.id))) >= l.perVisitorDaily * DAILY_FACTOR) {
-      return fail(429, 'daily_limit', `You have reached today's chat limit. For anything urgent, please call us on ${contact.phone}.`);
+    const rows = await prisma.enrollment.findMany({ where: { userId: user.id, status: 'ACTIVE' }, select: { courseId: true }, take: 10 });
+    if (rows.length > 0) courseTitles = (await prisma.course.findMany({ where: { id: { in: rows.map((r) => r.courseId) } }, select: { title: true } })).map((c) => c.title);
+  } catch (err) {
+    console.error(`[student-mentor] could not read the student's courses: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    const dailyAllowance = courseTitles.length > 0 ? l.perVisitorDaily * DAILY_FACTOR : l.freeStudentDaily;
+    if ((await countVisitorMessagesToday(ownerKey(user.id))) >= dailyAllowance) {
+      return fail(429, 'daily_limit', `You have reached today's chat limit. It starts again tomorrow. For anything urgent, please call us on ${contact.phone}.`);
     }
     if (!hasAnthropicKey()) return fail(503, 'unavailable', `The mentor is not available right now. Please call us on ${contact.phone}.`);
     const cap = await checkSpendCaps(tokensSince);
@@ -109,7 +120,7 @@ export async function POST(req: NextRequest) {
           assistantName: name,
           systemPrompt: studentSystemPrompt(name),
           actionTools: ['ask_teacher', 'ask_counsellor'],
-          extraContext: studentContextText({ firstName: firstName(user.name) }),
+          extraContext: studentContextText({ firstName: firstName(user.name), courses: courseTitles }),
           tools,
           toolContext: { conversationId, data, student },
           api: getAnthropic().messages,
@@ -125,7 +136,7 @@ export async function POST(req: NextRequest) {
           latencyMs: result.latencyMs,
         });
 
-        const events = buildReplyEvents({ text: result.reply, cards: [], choices: [] });
+        const events = buildReplyEvents({ text: result.reply, cards: [], choices: result.choices });
         const textEvents = events.filter((e) => e.type === 'text').length;
         const pause = Math.min(45, Math.floor(2500 / Math.max(1, textEvents)));
         for (const event of events) {

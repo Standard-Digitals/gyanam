@@ -70,6 +70,7 @@ function sent() {
       profile: async () => ({ firstName: 'Rahul', targetExam: null, examDate: null, daysToExam: null, qualification: null, studyHoursPerDay: null, weakSubject: null, syllabusProgress: null }),
       courses: async () => [], progress: async () => null, mistakes: async () => [], plan: async () => null,
       createStudyPlan: async () => ({ ok: false as const, error: 'not in this test' }), studyPlan: async () => null,
+      planOptions: async () => ({ savedExam: null, courses: [], examsWeHave: [] }), updateDetails: async () => ({ ok: false as const, error: 'not in this test' }),
       currentAffairs: async () => [], currentAffairDetail: async () => null, practiceQuestion: async () => null, tests: async () => [],
       raiseRequest: async (_k: string, d: { text: string }) => { doubts.push(d.text); return { ticketNumber: 'GY-TK-111222' }; },
     },
@@ -87,7 +88,7 @@ test('the bug: "I have sent it" with no tool call is sent back, the tool is then
     reply([toolUse('a', 'ask_teacher', { subject: 'Quantitative Aptitude', question: 'Rahul asks for the formula of percentage and how to use it in questions.' })], 'tool_use'),
     reply([text('Ab maine aapka percentage ka doubt teacher ko bhej diya hai (ticket GY-TK-111222). Jawab yahin aayega.')]),
   ]);
-  const r = await runAssistantTurn(turn(api, s.student as never));
+  const r = await runAssistantTurn(turn(api, s.student as never, { userText: 'mera percentage ka doubt teacher ko bhej do' }));
   assert.equal(r.fallbackReason, null);
   assert.equal(s.doubts.length, 1, 'it really was sent, once');
   assert.deepEqual(r.rejected.map((x) => x.problems), [['claims_action']]);

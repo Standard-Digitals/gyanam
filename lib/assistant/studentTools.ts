@@ -96,8 +96,29 @@ export interface StudyPlanOptions {
   horizon: Horizon | null;
   hoursPerDay: number | null;
   weakSubjects: string[];
+  /** The exam the plan is for, when it is not the one saved on their profile. */
+  exam: string | null;
+  /** One of their enrolled courses, by title. */
+  course: string | null;
+  /** When that exam is, as they said it. */
+  examDate: string | null;
 }
 export type StudyPlanResult = { ok: true; view: PlanView; assumed: string[] } | { ok: false; error: string };
+
+/** What a plan can be made for: the courses they are enrolled in, or the exams we have a course for. */
+export interface PlanOptions {
+  savedExam: string | null;
+  courses: { title: string; exam: string }[];
+  examsWeHave: string[];
+}
+
+export interface DetailsUpdate {
+  exam: string | null;
+  examDate: string | null;
+  hoursPerDay: number | null;
+  weakSubject: string | null;
+}
+export type DetailsResult = { ok: true; changed: string[]; profile: StudentProfile } | { ok: false; error: string };
 
 export type DoubtResult = { ticketNumber: string } | { limited: true };
 
@@ -114,6 +135,9 @@ export interface StudentData {
   createStudyPlan(opts: StudyPlanOptions): Promise<StudyPlanResult>;
   /** The saved study plan, worked out for today. Null if they have none. */
   studyPlan(): Promise<PlanView | null>;
+  planOptions(): Promise<PlanOptions>;
+  /** Changes the student's own exam, exam date, daily hours or weak subject on their profile. An exam we have no course for is refused, and so is a date that has passed. */
+  updateDetails(opts: DetailsUpdate): Promise<DetailsResult>;
   /** The newest current-affairs notes, or the ones about a topic. Public site content, the same for every student. */
   currentAffairs(topic: string | null, limit: number): Promise<CurrentAffairNote[]>;
   currentAffairDetail(idOrSlug: string): Promise<CurrentAffairDetail | null>;
@@ -194,28 +218,91 @@ export function buildStudentTools(): AssistantTool[] {
       description:
         'Builds and saves a day-by-day study plan for this student, from their exam, exam date, daily hours, weak subjects and the topics they have not finished yet. Code builds and checks it; you explain it. ' +
         'It replaces any plan they had, so use it again to change the hours, the length, the exam date or the weak subject. Call it only when their latest message asks for a plan or a change to it, or says yes to your offer. ' +
-        'horizon: week, month, 3 months or 6 months. Leave it out and it is chosen from the time left to their exam. hours_per_day: only when they told you; otherwise their saved hours are used.',
+        'horizon: week, month, 3 months or 6 months. Leave it out and it is chosen from the time left to their exam. hours_per_day: only when they told you; otherwise their saved hours are used. ' +
+        'course: the title of one of their enrolled courses, when the plan is for it. exam: an exam they named that is not on their profile; if we have no course for it the tool refuses and you must say so. exam_date: when that exam is, if they said.',
       inputSchema: obj({
         horizon: { type: 'string', enum: HORIZONS, description: 'How long the plan runs.' },
         hours_per_day: { type: 'number', description: 'Hours they can study a day, 1 to 10. Only if they said so.' },
         weak_subjects: { type: 'array', items: { type: 'string' }, description: 'Subjects they say are weak, at most 3.' },
+        course: { type: 'string', description: 'The title of one of their enrolled courses.' },
+        exam: { type: 'string', description: 'The exam, only when it is not the one on their profile.' },
+        exam_date: { type: 'string', description: 'The date of that exam, as they said it, for example "15 March 2027".' },
       }),
       schema: z.object({
         horizon: z.enum(HORIZONS as [Horizon, ...Horizon[]]).optional(),
         hours_per_day: z.number().min(1).max(10).optional(),
         weak_subjects: z.array(z.string().trim().min(1).max(40)).max(3).optional(),
+        course: z.string().trim().min(2).max(120).optional(),
+        exam: z.string().trim().min(2).max(60).optional(),
+        exam_date: z.string().trim().min(4).max(40).optional(),
       }),
       async run(args, ctx) {
         const result = await student(ctx).createStudyPlan({
           horizon: (args.horizon as Horizon | undefined) ?? null,
           hoursPerDay: (args.hours_per_day as number | undefined) ?? null,
           weakSubjects: (args.weak_subjects as string[] | undefined) ?? [],
+          course: (args.course as string | undefined) ?? null,
+          exam: (args.exam as string | undefined) ?? null,
+          examDate: (args.exam_date as string | undefined) ?? null,
         });
-        if (!result.ok) return { text: json({ saved: false, reason: result.error, note: 'Tell them what is missing in plain words and ask for it. Do not make a plan up.' }), isError: true };
+        if (!result.ok) return { text: json({ saved: false, reason: result.error, note: 'Tell them this in plain words. If something is missing, ask for it. Do not make a plan up, and do not offer a plan for something we do not teach.' }), isError: true };
         const v = result.view;
         return {
-          text: json({ saved: true, assumed: result.assumed, plan: v, note: 'Explain it in a few plain sentences: the phases with their dates, what a normal day looks like (use today and nextDays), and anything in notes. Say what you assumed. Do not promise a result.' }),
+          text: json({ saved: true, assumed: result.assumed, plan: v, note: 'Explain it in a few plain sentences: the phases with their dates, what a normal day looks like (use today and nextDays), and anything in notes. Say which exam or course it is for and what you assumed. Do not promise a result.' }),
           record: `Saved a ${v.horizon} study plan from ${v.startDate} to ${v.endDate}.`,
+        };
+      },
+    },
+    {
+      name: 'get_plan_options',
+      statusLabel: 'Checking what a plan can be for…',
+      description:
+        'What a study plan can be made for: the courses the student is enrolled in, the exam saved on their profile, and the exams we have a course for. Buttons for the choices are shown to the student under your reply, so ask which one they want and name their enrolled courses in your question. ' +
+        'Call it before create_study_plan when they have enrolled courses and have not said which one, or when they have no course and no saved exam. The student picks one, or "Another exam" and types its name.',
+      inputSchema: obj({}),
+      schema: z.object({}),
+      async run(_args, ctx) {
+        const o = await student(ctx).planOptions();
+        const clip = (s: string, n = 44) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+        const other = { label: 'Another exam', message: 'I want a study plan for another exam' };
+        const choices = o.courses.length
+          ? [...o.courses.map((c) => ({ label: clip(c.title), message: `Make a study plan for my course ${c.title}` })), other]
+          : [...o.examsWeHave.slice(0, 5).map((e) => ({ label: clip(e), message: `Make a study plan for ${e}` })), other];
+        return {
+          text: json({ savedExam: o.savedExam, enrolledCourses: o.courses, examsWeHave: o.examsWeHave, note: 'The buttons are shown under your reply. Ask which one they want; do not list the exams in your text unless they are enrolled courses.' }),
+          choices,
+        };
+      },
+    },
+    {
+      name: 'update_my_details',
+      statusLabel: 'Updating your details…',
+      description:
+        "Changes the student's own exam, exam date, daily study hours or weak subject on their profile. Use it only when their latest message asks for the change or says yes to your offer. " +
+        'It refuses an exam we have no course for and a date that has passed; tell them so and ask again. Never send such a change to a counsellor. After it, offer to rebuild their study plan.',
+      inputSchema: obj({
+        exam: { type: 'string', description: 'The exam they are preparing for.' },
+        exam_date: { type: 'string', description: 'The exam date, as they said it, with day, month and year.' },
+        hours_per_day: { type: 'number', description: 'Hours they can study a day, 1 to 10.' },
+        weak_subject: { type: 'string', description: 'The subject they find hardest.' },
+      }),
+      schema: z.object({
+        exam: z.string().trim().min(2).max(60).optional(),
+        exam_date: z.string().trim().min(4).max(40).optional(),
+        hours_per_day: z.number().min(1).max(10).optional(),
+        weak_subject: z.string().trim().min(2).max(40).optional(),
+      }),
+      async run(args, ctx) {
+        const result = await student(ctx).updateDetails({
+          exam: (args.exam as string | undefined) ?? null,
+          examDate: (args.exam_date as string | undefined) ?? null,
+          hoursPerDay: (args.hours_per_day as number | undefined) ?? null,
+          weakSubject: (args.weak_subject as string | undefined) ?? null,
+        });
+        if (!result.ok) return { text: json({ saved: false, reason: result.error }), isError: true };
+        return {
+          text: json({ saved: true, changed: result.changed, profileNow: result.profile, note: 'Tell them what changed, and offer to rebuild their study plan from it.' }),
+          record: `Updated their details: ${result.changed.join('; ')}.`,
         };
       },
     },
@@ -300,7 +387,7 @@ export function buildStudentTools(): AssistantTool[] {
       name: 'ask_counsellor',
       statusLabel: 'Passing this to a counsellor…',
       description:
-        'Ask the counsellors to help the student. Use when they want to talk to a counsellor, or need help choosing or buying another course, a fee or batch question, a payment or enrolment problem: things a teacher does not decide. Write what they need in full. A counsellor will reply in this chat; never promise when, and never quote a fee yourself. Only when the latest message from the student asks for it, or says yes to your offer.',
+        'Ask the counsellors to help the student. Use when they want to talk to a counsellor, or need help choosing or buying another course, a fee or batch question, a payment or enrolment problem: things a teacher does not decide. Not for changing their own exam, exam date or hours (use update_my_details). Write what they need in full. A counsellor will reply in this chat; never promise when, and never quote a fee yourself. Only when the latest message from the student asks for it, or says yes to your offer.',
       inputSchema: obj({ topic: str('What it is about, for example "Choosing a course".'), message: str('What the student needs, in full.') }, ['topic', 'message']),
       schema: z.object({ topic: z.string().trim().min(2).max(60), message: z.string().trim().min(5).max(1500) }),
       async run(args, ctx) {

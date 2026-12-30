@@ -25,6 +25,8 @@ function fakeStudent(over: Partial<StudentData> = {}): StudentData & { doubts: {
     mistakes: async (limit) => [{ subject: 'Quantitative Aptitude', question: 'What is 20% of 250?', yourAnswer: '40', correctAnswer: '50', skipped: false, explanation: '20% of 250 = 250 x 20 / 100 = 50.' }].slice(0, limit),
     plan: async () => ({ weekdayBlocks: [{ subject: 'Quantitative Aptitude', minutes: 90, focusTopic: 'Percentage: basics' }, { subject: 'English', minutes: 60, focusTopic: null }], sunday: 'Full-length mock test, then rest.' }),
     createStudyPlan: async () => ({ ok: false, error: 'not in this test' }),
+    planOptions: async () => ({ savedExam: 'SSC CGL', courses: [], examsWeHave: ['SSC CGL'] }),
+    updateDetails: async () => ({ ok: false, error: 'not in this test' }),
     studyPlan: async () => null,
     currentAffairs: async (topic, limit) => CA_NOTES.filter((n) => !topic || `${n.title} ${n.summary} ${n.category}`.toLowerCase().includes(topic.toLowerCase())).slice(0, limit),
     currentAffairDetail: async (id) => {

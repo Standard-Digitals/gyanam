@@ -1,6 +1,6 @@
 import { makeStudyPlan, viewPlan, type Horizon, type PlanInput, type StudyPlan } from '../lib/studyPlan';
-import type { StudyPlanOptions, StudyPlanResult } from '../lib/assistant/studentTools';
-import type { CurrentAffairNote, DoubtResult, PracticeQuestion, RequestKind, StudentData, TestListing } from '../lib/assistant/studentTools';
+import { examDateFrom } from '../lib/assistant/studentData';
+import type { CurrentAffairNote, DetailsResult, DetailsUpdate, DoubtResult, PlanOptions, PracticeQuestion, RequestKind, StudentData, StudentProfile, StudyPlanOptions, StudyPlanResult, TestListing } from '../lib/assistant/studentTools';
 
 /**
  * A made-up student with known numbers, for the student mentor eval. The answers are checked against these numbers, so none of
@@ -34,7 +34,18 @@ export const PLAN_TOPICS: Record<string, string[]> = {
   'General Awareness': ['Indian polity', 'Modern history', 'Geography of India', 'Economy basics', 'Static GK', 'Science basics'],
 };
 
-export function fixturePlanInput(opts: StudyPlanOptions): PlanInput {
+/** The exams the made-up academy has a course for. Anything else (Railway, UPSC) is an exam we do not teach. */
+export const CATALOG_EXAMS = ['SSC CGL', 'SSC CHSL', 'Bank PO', 'CDS'];
+export const ENROLLED_COURSE = { title: 'SSC CGL/CHSL 2026 Foundation Batch', exam: 'SSC CGL, SSC CHSL' };
+
+const same = (a: string, b: string) => {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  return x.length >= 3 && y.length >= 3 && (x.includes(y) || y.includes(x));
+};
+const inCatalog = (exam: string) => CATALOG_EXAMS.some((e) => same(e, exam));
+
+export function fixturePlanInput(opts: Pick<StudyPlanOptions, 'horizon' | 'hoursPerDay' | 'weakSubjects'>): PlanInput {
   const weak = new Set(['Quantitative Aptitude', ...opts.weakSubjects]);
   return {
     startDate: PLAN_TODAY,
@@ -69,21 +80,87 @@ export interface RecordedRequest {
   text: string;
 }
 
-/** `full` has data in every tool; `empty` is a student who has just joined and has done nothing. */
-export function studentFixture(kind: 'full' | 'empty'): StudentData & { requests: RecordedRequest[]; plans: StudyPlan[] } {
+/**
+ * `full` has data in every tool and is enrolled in a course; `free` is the same student with no course bought; `empty` is a
+ * student who has just joined and has done nothing, with no exam saved.
+ */
+export function studentFixture(kind: 'full' | 'free' | 'empty'): StudentData & { requests: RecordedRequest[]; plans: StudyPlan[]; updates: DetailsUpdate[] } {
   const requests: RecordedRequest[] = [];
   const plans: StudyPlan[] = [];
+  const updates: DetailsUpdate[] = [];
+  const empty = kind === 'empty';
+  const enrolled = kind === 'full' ? [ENROLLED_COURSE] : [];
+  let profileExam: string | null = empty ? null : FIXTURE.exam;
+  let lastFor: { exam: string; course: string | null } | null = null;
+
   const raiseRequest = async (k: RequestKind, d: { subject: string; text: string }): Promise<DoubtResult> => {
     requests.push({ kind: k, subject: d.subject, text: d.text });
     return { ticketNumber: `GY-TK-${100000 + requests.length}` };
   };
-  if (kind === 'empty') {
+
+  const profile = async (): Promise<StudentProfile> =>
+    empty
+      ? { firstName: 'Rahul', targetExam: profileExam, examDate: null, daysToExam: null, qualification: null, studyHoursPerDay: null, weakSubject: null, syllabusProgress: null }
+      : { firstName: FIXTURE.firstName, targetExam: profileExam, examDate: '2027-03-15', daysToExam: 64, qualification: 'Graduate', studyHoursPerDay: '3-4 hours', weakSubject: 'Maths', syllabusProgress: '25-50%' };
+
+  const createStudyPlan = async (opts: StudyPlanOptions): Promise<StudyPlanResult> => {
+    let exam = profileExam;
+    let course: string | null = null;
+    if (opts.course) {
+      const c = enrolled.find((e) => same(e.title, opts.course as string));
+      if (!c) return { ok: false, error: `"${opts.course}" is not one of the courses they are enrolled in.` };
+      exam = c.exam;
+      course = c.title;
+    } else if (opts.exam) {
+      exam = opts.exam;
+    }
+    if (!exam) return { ok: false, error: 'No target exam is saved for this student, so there is nothing to plan for. Ask which exam they are preparing for.' };
+    if (!course && !inCatalog(exam)) return { ok: false, error: `We do not have a course for ${exam}, so we cannot make a plan for it. Say so kindly. If they like, they can pick one of the exams we do teach.` };
+    const input = fixturePlanInput(opts);
+    const forProfile = Boolean(profileExam && same(profileExam, exam));
+    if (opts.examDate) {
+      const iso = examDateFrom(opts.examDate, PLAN_TODAY);
+      if (!iso) return { ok: false, error: `"${opts.examDate}" has already passed or is not a date I can read. Ask them for the exam date with day, month and year.` };
+      input.examDate = iso;
+    } else if (!forProfile) input.examDate = null;
+    const plan = makeStudyPlan(input);
+    plans.push(plan);
+    lastFor = { exam, course };
     return {
-      requests,
-      plans,
-      createStudyPlan: async (): Promise<StudyPlanResult> => ({ ok: false, error: 'No target exam is saved for this student, so there is nothing to plan for. Ask which exam they are preparing for.' }),
-      studyPlan: async () => null,
-      profile: async () => ({ firstName: 'Rahul', targetExam: null, examDate: null, daysToExam: null, qualification: null, studyHoursPerDay: null, weakSubject: null, syllabusProgress: null }),
+      ok: true,
+      view: { ...viewPlan(plan, PLAN_TODAY), forExam: exam, forCourse: course },
+      assumed: [`This plan is for ${course ? `their course ${course}` : `the exam ${exam}`}.`, `${plan.minutesPerDay / 60} hours of study a day.`, 'Weak subjects: Quantitative Aptitude.'],
+    };
+  };
+
+  const studyPlan = async () => (plans.length ? { ...viewPlan(plans[plans.length - 1], PLAN_TODAY), forExam: lastFor?.exam ?? null, forCourse: lastFor?.course ?? null } : null);
+
+  const planOptions = async (): Promise<PlanOptions> => ({ savedExam: profileExam, courses: enrolled.map((c) => ({ ...c })), examsWeHave: [...CATALOG_EXAMS] });
+
+  const updateDetails = async (opts: DetailsUpdate): Promise<DetailsResult> => {
+    const changed: string[] = [];
+    if (opts.exam) {
+      if (!inCatalog(opts.exam)) return { ok: false, error: `We do not have a course for ${opts.exam}, so it cannot be saved as their target exam. Say so kindly.` };
+      changed.push(`target exam: ${opts.exam}`);
+    }
+    if (opts.examDate) {
+      const iso = examDateFrom(opts.examDate, PLAN_TODAY);
+      if (!iso) return { ok: false, error: `"${opts.examDate}" has already passed or is not a date I can read. Ask them for the exam date with day, month and year.` };
+      changed.push(`exam date: ${iso}`);
+    }
+    if (opts.hoursPerDay) changed.push(`study time: ${opts.hoursPerDay} hours`);
+    if (opts.weakSubject) changed.push(`weak subject: ${opts.weakSubject}`);
+    if (changed.length === 0) return { ok: false, error: 'There is nothing to change: no exam, date, hours or subject was given.' };
+    updates.push({ ...opts });
+    if (opts.exam) profileExam = opts.exam;
+    return { ok: true, changed, profile: await profile() };
+  };
+
+  const shared = { requests, plans, updates, createStudyPlan, studyPlan, planOptions, updateDetails, profile, raiseRequest };
+
+  if (empty) {
+    return {
+      ...shared,
       courses: async () => [],
       progress: async () => null,
       mistakes: async () => [],
@@ -92,20 +169,11 @@ export function studentFixture(kind: 'full' | 'empty'): StudentData & { requests
       currentAffairDetail: async () => null,
       practiceQuestion: async () => null,
       tests: async () => [],
-      raiseRequest,
     };
   }
   return {
-    requests,
-    plans,
-    createStudyPlan: async (opts: StudyPlanOptions): Promise<StudyPlanResult> => {
-      const plan = makeStudyPlan(fixturePlanInput(opts));
-      plans.push(plan);
-      return { ok: true, view: viewPlan(plan, PLAN_TODAY), assumed: [`${plan.minutesPerDay / 60} hours of study a day.`, 'Weak subjects: Quantitative Aptitude.'] };
-    },
-    studyPlan: async () => (plans.length ? viewPlan(plans[plans.length - 1], PLAN_TODAY) : null),
-    profile: async () => ({ firstName: FIXTURE.firstName, targetExam: FIXTURE.exam, examDate: '2027-03-15', daysToExam: 64, qualification: 'Graduate', studyHoursPerDay: '3-4 hours', weakSubject: 'Maths', syllabusProgress: '25-50%' }),
-    courses: async () => [{ title: 'SSC CGL/CHSL 2026 Foundation Batch', exam: 'SSC CGL, SSC CHSL', percentDone: FIXTURE.coursePercent, topicsDone: 17, topicsTotal: 50, nextTopic: FIXTURE.nextTopic, link: '/dashboard/courses' }],
+    ...shared,
+    courses: async () => enrolled.map((c) => ({ title: c.title, exam: c.exam, percentDone: FIXTURE.coursePercent, topicsDone: 17, topicsTotal: 50, nextTopic: FIXTURE.nextTopic, link: '/dashboard/courses' })),
     progress: async () => ({
       attempts: FIXTURE.attempts,
       avgAccuracy: FIXTURE.avgAccuracy,
@@ -125,6 +193,5 @@ export function studentFixture(kind: 'full' | 'empty'): StudentData & { requests
     },
     practiceQuestion: async () => ({ ...PRACTICE }),
     tests: async () => TESTS.map((t) => ({ ...t })),
-    raiseRequest,
   };
 }

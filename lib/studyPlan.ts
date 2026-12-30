@@ -425,6 +425,9 @@ export interface PlanView {
   thisWeek: string | null;
   daysLeft: number;
   status: 'upcoming' | 'running' | 'finished';
+  /** What the plan is for, when the plan says (set by the code that saved it). */
+  forExam?: string | null;
+  forCourse?: string | null;
 }
 export interface DayView {
   date: string;
