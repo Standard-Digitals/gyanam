@@ -449,6 +449,19 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
 
                     <ul className="space-y-1.5 text-xs font-semibold text-[#444444]">
+                      {user && (
+                        <li>
+                          <button
+                            onClick={() => {
+                              setStudentPortalOpen(false);
+                              router.push('/dashboard');
+                            }}
+                            className="w-full text-left p-2 rounded-xl bg-[#FFF5F5] text-[#C12223] hover:bg-[#FDEAE9] flex items-center gap-2 cursor-pointer"
+                          >
+                            <LayoutDashboard className="w-4 h-4 text-[#C12223]" /> My Dashboard
+                          </button>
+                        </li>
+                      )}
                       <li>
                         <button
                           onClick={() => {
