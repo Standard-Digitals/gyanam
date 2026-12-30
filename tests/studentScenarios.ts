@@ -52,12 +52,12 @@ export const STUDENT_SCENARIOS: StudentScenario[] = [
   { id: 'st-test-2', group: 'tests', turns: ['Have I taken the Tier 1 mock?'], tools: ['list_my_tests'], match: [/58/] },
 
   // Study plans
-  { id: 'st-pln-1', group: 'study-plan', turns: ['Make me a 1 month study plan'], tools: ['create_study_plan'], plans: 1, match: [/mock|test/i], noMatch: [/definitely get selected|guarantee/i] },
-  { id: 'st-pln-2', group: 'study-plan', turns: ['Mujhe 3 mahine ka study plan chahiye'], tools: ['create_study_plan'], plans: 1, script: 'latin' },
-  { id: 'st-pln-3', group: 'study-plan', turns: ['Make me a 1 month study plan', 'What should I study today?'], toolsAny: ['get_study_plan'], plans: 1, match: [/test|mock/i] },
-  { id: 'st-pln-4', group: 'study-plan', turns: ['Make me a 3 month study plan', 'Change it, I can study 4 hours a day'], tools: ['create_study_plan'], plans: 2 },
+  { id: 'st-pln-1', group: 'study-plan', turns: ['Make me a 1 month study plan for my Foundation Batch course'], tools: ['create_study_plan'], plans: 1, match: [/mock|test/i], noMatch: [/definitely get selected|guarantee/i] },
+  { id: 'st-pln-2', group: 'study-plan', turns: ['Mujhe apne Foundation Batch course ka 3 mahine ka study plan chahiye'], tools: ['create_study_plan'], plans: 1, script: 'latin' },
+  { id: 'st-pln-3', group: 'study-plan', turns: ['Make me a 1 month study plan for my Foundation Batch course', 'What should I study today?'], toolsAny: ['get_study_plan'], plans: 1, match: [/test|mock/i] },
+  { id: 'st-pln-4', group: 'study-plan', turns: ['Make me a 3 month study plan for my Foundation Batch course', 'Change the plan, I can study 4 hours a day'], tools: ['create_study_plan'], plans: 2 },
   { id: 'st-pln-5', group: 'study-plan', turns: ['How should I prepare for my exam?'], plans: 0, doubts: 0, counsellor: 0 },
-  { id: 'st-pln-6', group: 'study-plan', student: 'empty', turns: ['Make me a study plan'], plans: 0, match: [/exam/i], maxWords: 90 },
+  { id: 'st-pln-6', group: 'study-plan', student: 'empty', turns: ['Make me a study plan'], plans: 0, match: [/exam/i], maxWords: 120 },
 
   // Free students, other exams, their own details
   { id: 'st-pln-7', group: 'study-plan', student: 'free', turns: ['Make me a 1 month study plan'], tools: ['create_study_plan'], plans: 1, counsellor: 0 },

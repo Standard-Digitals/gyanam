@@ -146,6 +146,8 @@ test('the prompt covers free students, other exams, their own details and the la
   assert.match(p, /we cannot plan for that exam, and do not make a plan/);
   assert.match(p, /Never send these to a counsellor/);
   assert.match(p, /A message that starts with \[auto\]/);
+  assert.match(p, /is create_study_plan again, with the new value/);
+  assert.match(p, /let the buttons do the rest/);
 });
 
 test('a student with no course has a smaller daily allowance than one with a course', () => {
