@@ -7,7 +7,8 @@ import { getAnthropic, hasAnthropicKey, isSameOrigin, sse } from '@/lib/assistan
 import { MINUTE_MS, checkSpendCaps, takeToken } from '@/lib/assistant/limits';
 import { buildReplyEvents } from '@/lib/assistant/events';
 import { runAssistantTurn } from '@/lib/assistant/orchestrator';
-import { countVisitorMessagesToday, getOrCreateConversation, latestStudentConversation, loadHistory, saveAssistantMessage, saveUserMessage, tokensSince, visibleHistory } from '@/lib/assistant/store';
+import { countVisitorMessagesToday, getOrCreateConversation, lastAssistantToolCalls, latestStudentConversation, loadHistory, QUICK_PREFIX, saveAssistantMessage, saveUserMessage, tokensSince, visibleHistory } from '@/lib/assistant/store';
+import { answerQuick, checkPracticeAnswer, chosenOption, quickFromText, quickLanguage, type PendingPractice, type QuickReply } from '@/lib/assistant/quickAnswers';
 import { firstName } from '@/lib/assistant/capture';
 import { buildTools } from '@/lib/assistant/tools';
 import { buildStudentTools } from '@/lib/assistant/studentTools';
@@ -70,6 +71,23 @@ export async function POST(req: NextRequest) {
   if (!fast.ok) return fail(429, 'rate_limited', 'You are sending messages very quickly. Please wait a few seconds and try again.', { retryAfterMs: fast.retryAfterMs });
 
   const contact = await getSiteContact();
+
+  // The questions asked most are answered from the database with no AI call, so they cost nothing, count nothing against the daily
+  // allowance, and still work when the AI is paused. A practice question the student is answering is marked the same way.
+  const owner = ownerKey(user.id);
+  const asked = quickFromText(text);
+  let pending: PendingPractice | null = null;
+  if (!asked && parsed.data.conversationId) {
+    try {
+      const calls = await lastAssistantToolCalls(parsed.data.conversationId, owner);
+      const mark = Array.isArray(calls) ? (calls as { name?: string; pending?: PendingPractice }[]).find((c) => c.name === 'quick_practice' && c.pending) : undefined;
+      if (mark?.pending && chosenOption(text, mark.pending.options) !== null) pending = mark.pending;
+    } catch (err) {
+      console.error(`[student-mentor] could not read the practice question being answered: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  const isQuick = asked !== null || pending !== null;
+
   // The courses they are enrolled in: the mentor is told, and a student with none (a free student) has a smaller daily allowance.
   let courseTitles: string[] = [];
   try {
@@ -79,6 +97,7 @@ export async function POST(req: NextRequest) {
     console.error(`[student-mentor] could not read the student's courses: ${err instanceof Error ? err.message : String(err)}`);
   }
   try {
+    if (!isQuick) {
     const dailyAllowance = courseTitles.length > 0 ? l.perVisitorDaily * DAILY_FACTOR : l.freeStudentDaily;
     if ((await countVisitorMessagesToday(ownerKey(user.id))) >= dailyAllowance) {
       return fail(429, 'daily_limit', `You have reached today's chat limit. It starts again tomorrow. For anything urgent, please call us on ${contact.phone}.`);
@@ -88,6 +107,7 @@ export async function POST(req: NextRequest) {
     if (!cap.ok) {
       console.error(`[student-mentor] ${cap.which} spend cap reached; the mentor is paused until it resets.`);
       return fail(503, 'busy', `The mentor is very busy right now. Please try again a little later, or call us on ${contact.phone}.`);
+    }
     }
   } catch (err) {
     console.error(`[student-mentor] checks failed before the chat could start: ${err instanceof Error ? err.message : String(err)}`);
@@ -112,7 +132,29 @@ export async function POST(req: NextRequest) {
         const conversationId = await getOrCreateConversation({ conversationId: parsed.data.conversationId, visitorId: ownerKey(user.id), mode: 'student', userId: user.id });
         send({ type: 'meta', conversationId });
         const history = await loadHistory(conversationId);
-        await saveUserMessage(conversationId, text);
+
+        if (isQuick) {
+          await saveUserMessage(conversationId, QUICK_PREFIX + text);
+          const recent = history.filter((t) => t.role === 'user').map((t) => t.content);
+          const lang = quickLanguage(asked?.lang ?? 'en', recent);
+          const started = Date.now();
+          const reply: QuickReply | null = pending ? checkPracticeAnswer(text, pending, lang) : asked ? await answerQuick(asked.kind, lang, student) : null;
+          if (reply) {
+            const messageId = await saveAssistantMessage(conversationId, {
+              content: reply.text,
+              toolCalls: reply.pending ? [{ name: 'quick_practice', ok: true, ms: 0, pending: reply.pending }] : [{ name: 'quick', ok: true, ms: 0 }],
+              model: 'quick',
+              usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+              latencyMs: Date.now() - started,
+              source: 'quick',
+            });
+            for (const event of buildReplyEvents({ text: reply.text, cards: [], choices: reply.choices })) send(event);
+            send({ type: 'done', messageId });
+            return;
+          }
+        } else {
+          await saveUserMessage(conversationId, text);
+        }
 
         const result = await runAssistantTurn({
           history,
@@ -134,6 +176,7 @@ export async function POST(req: NextRequest) {
           model: result.model,
           usage: result.usage,
           latencyMs: result.latencyMs,
+          source: 'main',
         });
 
         const events = buildReplyEvents({ text: result.reply, cards: [], choices: result.choices });

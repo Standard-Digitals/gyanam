@@ -34,6 +34,10 @@ export async function ownedConversationId(conversationId: string, visitorId: str
   return row?.id ?? null;
 }
 
+/** Stored in front of a student's message that was answered without the model (a quick answer). Such messages do not count towards the daily allowance. */
+export const QUICK_TAG = /^\[quick\]\s*/;
+export const QUICK_PREFIX = '[quick] ';
+
 export async function loadHistory(conversationId: string, limit = HISTORY_MESSAGES): Promise<ChatTurn[]> {
   const rows = await prisma.assistantMessage.findMany({
     where: { conversationId },
@@ -43,7 +47,8 @@ export async function loadHistory(conversationId: string, limit = HISTORY_MESSAG
   });
   return rows.reverse().map((r): ChatTurn => {
     const role = r.role === 'assistant' ? 'assistant' : 'user';
-    return { role, content: contentForModel(role, r.content, r.toolCalls) };
+    // A message the student sent by tapping a quick button is stored with a tag; the model sees the plain words.
+    return { role, content: contentForModel(role, r.content.replace(QUICK_TAG, ''), r.toolCalls) };
   });
 }
 
@@ -56,7 +61,7 @@ export async function saveUserMessage(conversationId: string, content: string): 
 
 export async function saveAssistantMessage(
   conversationId: string,
-  m: { content: string; toolCalls: { name: string; ok: boolean; ms: number }[]; model: string; usage: TokenUsage; latencyMs: number }
+  m: { content: string; toolCalls: ({ name: string; ok: boolean; ms: number } & Record<string, unknown>)[]; model: string; usage: TokenUsage; latencyMs: number; source?: string }
 ): Promise<string> {
   const [row] = await prisma.$transaction([
     prisma.assistantMessage.create({
@@ -64,7 +69,8 @@ export async function saveAssistantMessage(
         conversationId,
         role: 'assistant',
         content: m.content,
-        toolCalls: m.toolCalls.length > 0 ? m.toolCalls : undefined,
+        toolCalls: m.toolCalls.length > 0 ? (m.toolCalls as unknown as object) : undefined,
+        source: m.source ?? 'main',
         model: m.model,
         inputTokens: m.usage.inputTokens,
         outputTokens: m.usage.outputTokens,
@@ -104,7 +110,7 @@ export async function countVisitorMessagesToday(visitorId: string, now = new Dat
   startOfDay.setHours(0, 0, 0, 0);
   const convs = await prisma.assistantConversation.findMany({ where: { visitorId }, select: { id: true }, take: 200 });
   if (convs.length === 0) return 0;
-  return prisma.assistantMessage.count({ where: { conversationId: { in: convs.map((c) => c.id) }, role: 'user', createdAt: { gte: startOfDay } } });
+  return prisma.assistantMessage.count({ where: { conversationId: { in: convs.map((c) => c.id) }, role: 'user', createdAt: { gte: startOfDay }, NOT: { content: { startsWith: QUICK_PREFIX } } } });
 }
 
 /** Tokens used by assistant replies since a moment, for the spend cap. */
@@ -119,4 +125,12 @@ export async function tokensSince(since: Date): Promise<TokenUsage> {
     cacheReadTokens: sum._sum.cacheReadTokens ?? 0,
     cacheWriteTokens: sum._sum.cacheWriteTokens ?? 0,
   };
+}
+
+/** What the last assistant reply of this chat kept with it (for a practice question: the answer it is waiting for). Null if the chat is not this owner's. */
+export async function lastAssistantToolCalls(conversationId: string, ownerId: string): Promise<unknown> {
+  const owned = await prisma.assistantConversation.findFirst({ where: { id: conversationId, visitorId: ownerId }, select: { id: true } });
+  if (!owned) return null;
+  const row = await prisma.assistantMessage.findFirst({ where: { conversationId, role: 'assistant' }, orderBy: { createdAt: 'desc' }, select: { toolCalls: true } });
+  return row?.toolCalls ?? null;
 }

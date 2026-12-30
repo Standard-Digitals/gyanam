@@ -595,6 +595,7 @@ model AssistantMessage {
   cacheReadTokens  Int?
   cacheWriteTokens Int?
   latencyMs        Int?
+  source           String? // how an assistant answer was made: 'quick' (database, no AI) | 'knowledge' | 'small' | 'main'. Null on older rows: they came from the main model.
   feedback         Int? // 1 = helpful, -1 = not helpful
   createdAt        DateTime @default(now())
 

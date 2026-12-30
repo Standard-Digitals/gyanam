@@ -23,7 +23,7 @@ interface Msg {
 
 /** A message the chat sends for the student (a button they tapped). The server sees the tag; the screen does not. */
 const AUTO_PREFIX = '[auto] ';
-const withoutTag = (content: string) => content.replace(/^\[auto\]\s*/, '');
+const withoutTag = (content: string) => content.replace(/^\[(?:auto|quick)\]\s*/, '');
 
 const STARTERS = ['What should I study today?', 'How am I doing?', 'Show my recent mistakes', 'Give me a practice question', 'Current affairs today', 'Which tests can I take?', 'I have a doubt'];
 

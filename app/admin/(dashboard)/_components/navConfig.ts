@@ -17,6 +17,7 @@ import {
   ClipboardList,
   Settings,
   Megaphone,
+  Gauge,
 } from 'lucide-react';
 
 export const QUICK_ACTIONS = [
@@ -39,6 +40,7 @@ export const NAV_GROUPS = [
       { href: '/admin/enrollments', label: 'Enrollments', icon: GraduationCap },
       { href: '/admin/tickets', label: 'Support Tickets', icon: LifeBuoy },
       { href: '/admin/knowledge', label: 'Mentor Knowledge', icon: Lightbulb },
+      { href: '/admin/assistant-usage', label: 'AI Usage', icon: Gauge },
     ],
   },
   {
